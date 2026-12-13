@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover,user-scalable=no"
+    />
+    <title>Острова гильдий</title>
+    <link rel="icon" href="data:," />
+    <!-- platform -->
+  </head>
+  <body>
+    <main id="game">
+      <header>
+        <button id="menu" aria-label="Меню">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.6"
+            stroke-linecap="round"
+          >
+            <path d="M3 5h18M3 12h18M3 19h18" />
+          </svg>
+        </button>
+        <div class="side us"><b id="ours"></b> <span>Ваши порты</span></div>
+        <div class="title">
+          <h1 id="bay"></h1>
+          <div id="mission"></div>
+        </div>
+        <div class="side rival"><b id="theirs"></b> <span>Соперник</span></div>
+      </header>
+      <section id="sea">
+        <svg id="routes" width="100%" height="100%"></svg>
+        <div id="land"></div>
+        <div id="ship" hidden>
+          <svg viewBox="0 0 48 48">
+            <path d="M24 5L8 30h16zm4 5v20h13z" fill="#fffde1" />
+            <path d="M4 35h40l-8 9H12z" fill="#8b4627" />
+            <path d="M23 3v10l-13-5z" fill="currentColor" />
+          </svg>
+        </div>
+      </section>
+      <div id="rule"></div>
+      <footer>
+        <div class="turn"><small>Ход</small><b id="turn"></b></div>
+        <div id="status" role="status"></div>
+        <div id="actions">
+          <button id="half">Флот</button><button id="build">Верфь −4</button
+          ><button id="wait">Пропуск</button>
+        </div>
+      </footer>
+    </main>
+    <dialog id="modal"></dialog>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
