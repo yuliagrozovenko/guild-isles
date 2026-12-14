@@ -1,4 +1,4 @@
-import { random } from './campaign.js'
+import { LEVELS, random } from './campaign.js'
 export const chapters = [
   'Жемчужный залив',
   'Киты на рассвете',
@@ -22,7 +22,7 @@ export const effects = [
 ]
 export function archipelago(level, save = null) {
   const rng = random(level + 8291),
-    rank = (level - 1) / 159
+    rank = (level - 1) / (LEVELS - 1)
   const lanes = level < 5 ? 2 : ((level + 1) % 3) + 1
   const sides = level > 32 && level % 3 !== 0 ? 3 : 2
   const columns = [1, sides, level === 1 ? 1 : lanes, sides, 1]
@@ -122,6 +122,11 @@ export function production(s, p) {
 }
 export const wind = (s) => (s.rule === 1 && s.turn % 3 === 0 ? 2 : 0)
 export const crew = (p, half = false) => Math.max(0, half ? Math.floor(p.fleet / 2) : p.fleet - 1)
+export function arrival(owner, target, power) {
+  if (target.owner === owner) return { owner, fleet: Math.min(99, target.fleet + power) }
+  if (power > target.fleet) return { owner, fleet: Math.min(99, power - target.fleet) }
+  return { owner: target.owner, fleet: target.fleet - power }
+}
 export function move(s, owner, a) {
   if (!a) return true
   const p = s.ports[a.from],
@@ -136,12 +141,7 @@ export function move(s, owner, a) {
   const send = crew(p, a.half)
   if (!q || !send || !p.adj.includes(q.id)) return false
   p.fleet -= send
-  const power = send + wind(s)
-  if (q.owner === owner) q.fleet = Math.min(99, q.fleet + power)
-  else if (power > q.fleet) {
-    q.owner = owner
-    q.fleet = power - q.fleet
-  } else q.fleet -= power
+  Object.assign(q, arrival(owner, q, send + wind(s)))
   return true
 }
 export function choose(s, o = 2) {

@@ -1,3 +1,4 @@
+import { chapter } from './campaign.js'
 import './style.css'
 import { $, session } from './session.js'
 import {
@@ -8,6 +9,7 @@ import {
   archipelago,
   snapshot,
   crew,
+  arrival,
   move,
   choose,
   winner,
@@ -42,7 +44,7 @@ function load(level, save) {
   s = archipelago(level, save)
   half = busy = false
   selected = s.turn === 1 ? 0 : undefined
-  $('bay').textContent = chapters[Math.floor((level - 1) / 16)]
+  $('bay').textContent = chapters[chapter(level)]
   $('mission').textContent = `Этап ${level} · Займите ${s.goal} из ${s.ports.length}`
   $('land').innerHTML = s.ports
     .map(
@@ -129,12 +131,11 @@ function refresh() {
       continue
     }
     const fleet = crew(port, half) + wind(s)
+    const result = arrival(1, p, fleet)
     const outcome =
-      p.owner === 1
-        ? 'Подкрепление · ' + Math.min(99, p.fleet + fleet)
-        : fleet > p.fleet
-          ? 'Захват · останется ' + (fleet - p.fleet)
-          : 'Для захвата нужно ещё ' + (p.fleet + 1 - fleet)
+      result.owner !== 1
+        ? 'Для захвата нужно ещё ' + (result.fleet + 1)
+        : (p.owner === 1 ? 'Подкрепление · ' : 'Захват · останется ') + result.fleet
     el.title = names[p.kind] + ' · ' + outcome
   }
 }

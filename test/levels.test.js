@@ -70,3 +70,20 @@ test('unreachable destinations and invalid saves cannot change a board', () => {
   assert(move(s, 1, { from: 0, build: true }))
   assert(!move(s, 1, { from: 0, build: true }))
 })
+test('strong wind respects port capacity and an even contest does not capture', () => {
+  const s = archipelago(6)
+  s.turn = 3
+  const [p, q] = s.ports
+  p.fleet = 99
+  q.fleet = 0
+  assert(move(s, 1, { from: 0, to: 1 }))
+  assert.equal(q.fleet, 99)
+  assert.equal(q.owner, 1)
+  assert.deepEqual(archipelago(6, snapshot(s)), s)
+  p.fleet = 3
+  q.owner = 2
+  q.fleet = 4
+  assert(move(s, 1, { from: 0, to: 1 }))
+  assert.equal(q.owner, 2)
+  assert.equal(q.fleet, 0)
+})
