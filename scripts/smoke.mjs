@@ -15,9 +15,38 @@ async function open(
     client = 'ok',
     initialInsets = null,
     recovery = null,
+    probeAudio = false,
   } = {}
 ) {
   const page = await browser.newPage({ viewport, hasTouch: true, reducedMotion: 'reduce' })
+  if (probeAudio)
+    await page.addInitScript(() => {
+      const Native = window.AudioContext
+      const trace = (window.audioTrace = { contexts: [], starts: [], live: new Set(), lastEffect: null })
+      window.AudioContext = class extends Native {
+        constructor(...args) {
+          super(...args)
+          trace.contexts.push(this)
+        }
+      }
+      const start = AudioBufferSourceNode.prototype.start
+      const stop = AudioBufferSourceNode.prototype.stop
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (trace.contexts.includes(this.context)) {
+          const sample = this.buffer.getChannelData(0)
+          const signature = [641, 1277, 1931].map((i) => sample[i]).join(':')
+          trace.starts.push({ loop: this.loop, length: sample.length, signature })
+          trace.live.add(this)
+          this.addEventListener('ended', () => trace.live.delete(this))
+          if (!this.loop) trace.lastEffect = this.buffer
+        }
+        return start.apply(this, args)
+      }
+      AudioBufferSourceNode.prototype.stop = function (...args) {
+        trace.live.delete(this)
+        return stop.apply(this, args)
+      }
+    })
   page.setDefaultTimeout(16000)
   page.on('pageerror', (e) => errors.push(mode + ' ' + e.message))
   page.on('console', (m) => {
@@ -79,7 +108,7 @@ async function open(
           getPurchases:async()=>localStorage.owned?[{productID:'royal_flag'}]:[],
           purchase:async({id})=>{localStorage.owned='yes';return {productID:id}}
         }},
-        adv:{showRewardedVideo:({callbacks:c})=>{if(window.earn)c.onRewarded();c.onClose()}}
+        adv:{showRewardedVideo:({callbacks:c})=>{const done=()=>{if(window.earn)c.onRewarded();c.onClose()};if(window.deferReward)window.finishAd=done;else done()}}
       })}
     `,
       })
@@ -245,6 +274,125 @@ async function checkCounterattack() {
 const act = (name) => '[data-act="' + name + '"]'
 const onTurn = (page, turn, max) =>
   page.waitForFunction((text) => document.querySelector('#turn').textContent === text, `${turn}/${max}`)
+
+async function checkAudio() {
+  const page = await open('yandex-ads', {
+    viewport: { width: 320, height: 568 },
+    probeAudio: true,
+  })
+  const sampleState = () =>
+    page.evaluate(() => ({
+      contexts: window.audioTrace.contexts.length,
+      effects: window.audioTrace.starts.filter((source) => !source.loop),
+      loops: [...window.audioTrace.live].filter((source) => source.loop).length,
+      sources: window.audioTrace.live.size,
+    }))
+  const silence = async () => {
+    await page.waitForFunction(() => window.audioTrace.contexts[0]?.state === 'suspended')
+    assert.equal((await sampleState()).sources, 0)
+  }
+  assert.equal((await sampleState()).contexts, 0)
+  await page.evaluate(() => document.getElementById('half').click())
+  assert.equal((await sampleState()).contexts, 0)
+  await page.tap('#half')
+  assert.equal((await sampleState()).contexts, 1)
+  assert.equal((await sampleState()).loops, 1)
+
+  await page.tap('#inspect')
+  await page.tap('#i1')
+  await page.tap(act('split'))
+  await silence()
+  assert.equal((await sampleState()).effects.length, 0)
+  await page.tap(act('discard'))
+  assert.equal((await sampleState()).loops, 1)
+  await page.tap('#inspect')
+  await page.tap('#i1')
+  await onTurn(page, 2, 22)
+  const first = (await sampleState()).effects
+  assert.ok(
+    first.some((cue) => cue.length === 7040),
+    'Отправка'
+  )
+  assert.ok(
+    first.some((cue) => cue.length === 9920),
+    'Захват'
+  )
+
+  // Измеряем не mock-ноту, а сигнал из настоящего буфера Chromium.
+  const rms = await page.evaluate(async () => {
+    const render = new OfflineAudioContext(1, 9600, 16000)
+    const voice = render.createBufferSource()
+    voice.buffer = window.audioTrace.lastEffect
+    voice.connect(render.destination)
+    voice.start()
+    const pcm = (await render.startRendering()).getChannelData(0)
+    return Math.sqrt(pcm.reduce((sum, n) => sum + n * n, 0) / pcm.length)
+  })
+  assert.ok(rms > 0.02 && rms < 0.2, rms)
+
+  await page.evaluate(() => window.events.game_api_pause())
+  await silence()
+  await page.evaluate(() => window.events.game_api_resume())
+  assert.equal((await sampleState()).loops, 1)
+  for (const hidden of [true, false]) {
+    await page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    if (hidden) await silence()
+  }
+  assert.equal((await sampleState()).loops, 1)
+  await page.tap('#menu')
+  await silence()
+  await page.tap(act('shop'))
+  await page.evaluate(() => (window.deferReward = true))
+  await page.tap(act('ad'))
+  await page.waitForFunction(() => typeof window.finishAd === 'function')
+  await silence()
+  await page.evaluate(() => window.finishAd())
+  await page.tap(act('back'))
+  await page.tap(act('audio'))
+  await page.tap(act('music'))
+  assert.equal(await page.getAttribute(act('music'), 'aria-pressed'), 'false')
+  await page.tap(act('effects'))
+  assert.equal(await page.getAttribute(act('effects'), 'aria-pressed'), 'false')
+  await page.tap(act('back'))
+  await page.tap(act('play'))
+  const quiet = (await sampleState()).effects.length
+  await page.tap('#i1')
+  await silence()
+  assert.equal((await sampleState()).effects.length, quiet)
+  await page.tap('#menu')
+  await page.tap(act('audio'))
+  await page.tap(act('effects'))
+  await page.tap(act('back'))
+  await page.tap(act('play'))
+  assert.equal((await sampleState()).loops, 0)
+  await page.tap('#i3')
+  await onTurn(page, 3, 22)
+  const launches = (await sampleState()).effects.filter((cue) => cue.length === 7040)
+  assert.ok(launches.length >= 2 && launches[0].signature !== launches[1].signature)
+
+  await page.keyboard.press('m')
+  await silence()
+  await page.keyboard.press('m')
+  assert.equal((await sampleState()).loops, 0)
+  await page.tap('#i3')
+  await page.tap('#i2')
+  await page.waitForSelector(act('next'))
+  assert.equal((await sampleState()).effects.at(-1)?.length, 21120, 'Победная каденция')
+  assert.equal((await sampleState()).loops, 0)
+  await page.tap(act('levels'))
+  await silence()
+  const save = await page.evaluate((key) => JSON.parse(localStorage.getItem(key + ':ya_guest')), SAVE_KEY)
+  assert.equal(save.sound, true)
+  assert.equal(save.music, false)
+  assert.equal(save.effects, true)
+  console.log(
+    'Audio: trusted gesture, silent inspection, pause/ad/hidden, two launch variants, win and switches OK'
+  )
+  await page.close()
+}
 
 async function checkRouteReport() {
   const page = await open('web', {
@@ -509,6 +657,7 @@ try {
   await checkMapControls()
   await checkCounterattack()
   await checkRouteReport()
+  await checkAudio()
   await checkExpedition()
   await checkCompactExpedition()
   await checkRecovery()

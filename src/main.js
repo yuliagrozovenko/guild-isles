@@ -2,6 +2,7 @@ import { chapter, LEGACY_LEVELS } from './campaign.js'
 import { expeditionTips } from './expedition.js'
 import { portArt, laneArt, portPulse } from './port-art.js'
 import { routeCard } from './route-card.js'
+import { forecastCache } from './route-cache.js'
 import './style.css'
 import './expedition.css'
 import './route-card.css'
@@ -14,7 +15,6 @@ import {
   archipelago,
   snapshot,
   crew,
-  previewRoute,
   routeReport,
   move,
   choose,
@@ -63,6 +63,7 @@ const app = await session(options)
 let s, selected, half, busy, animation, inspecting, press, release
 const sea = $('sea')
 const land = $('land')
+const previews = forecastCache()
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const flourishes = new Set()
 const routeNames = {
@@ -176,7 +177,7 @@ function refresh() {
   const chain = s.mode === 'supply' ? supply(s, 1) : null
   for (const p of s.ports) {
     const el = $('i' + p.id)
-    const preview = !busy && previewRoute(s, selected, p.id, half)
+    const preview = !busy && previews.read(s, selected, p.id, half)
     const badge = el.querySelector('.forecast')
     let outcome = ''
     badge.hidden = !preview
@@ -290,8 +291,8 @@ function refresh() {
 }
 async function cross(o, a) {
   if (!a || a.build) return
+  app.cue('launch')
   if (!reducedMotion.matches) await sail(o, a)
-  app.beep(o === 1 ? 74 : 55, 0.22, 'triangle', 0.11)
 }
 async function sail(o, a) {
   const ship = $('ship')
@@ -348,14 +349,15 @@ async function turn(a) {
       if (current !== s) return
       const before = action && s.ports[action.to]?.owner
       if (!move(s, o, action)) break
+      previews.clear()
       selected = undefined
       refresh()
       if (action) {
         const after = s.ports[action.to]?.owner
-        decorate(
-          action.to ?? action.from,
-          action.build ? 'build' : before === o ? 'aid' : after === o ? 'capture' : 'blocked'
-        )
+        const effect = action.build ? 'build' : before === o ? 'aid' : after === o ? 'capture' : 'blocked'
+        if (!action.build && lane(s, action.from, action.to)?.kind === 'reef') app.cue('reef')
+        app.cue(effect)
+        decorate(action.to ?? action.from, effect)
       }
       if (end()) return
     }
@@ -379,7 +381,7 @@ function inspectPort(to) {
   const label = (id) =>
     names[board.ports[id].kind] + (id === board.charter ? ' ★' : board.marks?.includes(id) ? ' ◆' : '')
   const show = (focus = 'discard') => {
-    const report = routeReport(board, from, to, sendHalf)
+    const report = routeReport(board, from, to, sendHalf, previews.read(board, from, to, sendHalf))
     if (!report) return
     app.inspect(
       routeCard(label(from) + ' → ' + label(to), report, sendHalf, crew(board.ports[from]) >= 2),
@@ -459,13 +461,15 @@ land.onclick = (e) => {
     selected = p.id
     half = inspecting = false
     refresh()
-    app.beep(67)
-  } else
+    app.cue('select')
+  } else {
+    if (trip?.closed) app.cue('shoal')
     $('status').textContent = port
       ? trip?.closed
         ? 'Мель закрыта. Откроется после этого хода'
         : 'Нужен прямой маршрут и хотя бы два корабля'
       : 'Сначала выберите свой порт'
+  }
 }
 $('inspect').onclick = () => {
   if (!app.active || busy) return

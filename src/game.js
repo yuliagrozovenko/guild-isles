@@ -194,7 +194,7 @@ export function previewRoute(s, from, to, half = false) {
 }
 // Разворачиваем известные игроку числа. Расчёт перехода и предупреждение
 // общие с ходом и меткой на карте; доска не меняется.
-export function routeReport(s, from, to, half = false) {
+export function routeReport(s, from, to, half = false, forecast) {
   const source = s.ports[from]
   const target = s.ports[to]
   if (source?.owner !== 1 || !target) return null
@@ -222,7 +222,7 @@ export function routeReport(s, from, to, half = false) {
     },
     after,
     missing: after.owner === 1 ? 0 : defense(target) + 1 - trip.power,
-    counter: previewRoute(s, from, to, half)?.counter?.count ?? null,
+    counter: (forecast ?? previewRoute(s, from, to, half))?.counter?.count ?? null,
   }
 }
 export function move(s, owner, a) {
