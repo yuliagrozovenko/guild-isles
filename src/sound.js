@@ -1,4 +1,5 @@
 import { random } from './campaign.js'
+import { BAR, BASS, LEAD, coastalScore } from './sea-score.js'
 
 export const SAMPLE_RATE = 16000
 export const MAX_EFFECTS = 4
@@ -18,7 +19,7 @@ function tone(pcm, start, duration, note, volume, color = 0.18, attack = 0.016) 
   }
 }
 
-function water(pcm, start, duration, volume, seed, chop = false) {
+function water(pcm, start, duration, volume, seed, chop = false, sin = Math.sin) {
   const rng = random(seed)
   const beginning = Math.round(start * SAMPLE_RATE)
   const length = Math.min(Math.round(duration * SAMPLE_RATE), pcm.length - beginning)
@@ -29,9 +30,7 @@ function water(pcm, start, duration, volume, seed, chop = false) {
     low += 0.037 * (noise - low)
     mid += 0.21 * (noise - mid)
     const t = i / SAMPLE_RATE
-    const wave = chop
-      ? (1 - t / duration) ** 1.3
-      : 0.55 + 0.28 * Math.sin(t * 0.83) + 0.12 * Math.sin(t * 0.29)
+    const wave = chop ? (1 - t / duration) ** 1.3 : 0.55 + 0.28 * sin(t * 0.83) + 0.12 * sin(t * 0.29)
     pcm[beginning + i] +=
       (low * 0.7 + (mid - low) * (chop ? 0.65 : 0.33)) *
       wave *
@@ -40,38 +39,49 @@ function water(pcm, start, duration, volume, seed, chop = false) {
   }
 }
 
-// «Утро над бухтой»: восемь неторопливых тактов с паузами для прибоя.
-// Ноты, шум и огибающие синтезируются на устройстве, без чужих записей.
-export function seaTrack() {
-  const beat = 0.72
-  const seconds = beat * 32
-  const pcm = new Float32Array(Math.round(seconds * SAMPLE_RATE))
-  water(pcm, 0, seconds, 0.23, 289)
-  const bars = [
-    [50, [62, 69, 65]],
-    [46, [62, 65, 69]],
-    [48, [60, 67, 65]],
-    [50, [62, 64, 69]],
-    [55, [67, 70, 69]],
-    [46, [65, 69, 62]],
-    [48, [67, 64, 60]],
-    [50, [65, 64, 62]],
-  ]
-  for (const [bar, [bass, phrase]] of bars.entries()) {
-    const start = (4 * bar + 0.12) * beat
-    tone(pcm, start, beat * 3.32, bass, 0.026, 0.07, 0.24)
-    tone(pcm, start + beat * 0.26, beat * 2.8, bass + 12, 0.011, 0.1, 0.2)
-    for (const [i, note] of phrase.entries())
-      tone(
-        pcm,
-        start + [0.68, 1.7, 2.62][i] * beat,
-        beat * (i === 2 ? 1.08 : 0.88),
-        note,
-        0.021 - i * 0.003,
-        0.22,
-        0.022
-      )
+const waveSize = 2048
+let wave
+function sineLookup(radians) {
+  const position = (radians * waveSize) / tau
+  const floor = Math.floor(position)
+  const index = floor & (waveSize - 1)
+  return wave[index] + (wave[index + 1] - wave[index]) * (position - floor)
+}
+
+// Деревянная щипковая мелодия, низкие струны и тихий ответ под такт. Точные
+// огибающие оставляют слышимым прибой; в конце нет подвисшего аккорда.
+function scoreTone(pcm, start, duration, midi, weight, voice, color, sin) {
+  const first = Math.round(start * SAMPLE_RATE)
+  const length = Math.min(Math.round(duration * SAMPLE_RATE), pcm.length - first)
+  const step = (tau * hz(midi)) / SAMPLE_RATE
+  const lead = voice === LEAD
+  const bass = voice === BASS
+  const gain = weight * (lead ? 0.053 : bass ? 0.052 : 0.041)
+  const harmonic = lead ? [0.26, 0.1, 0.35][color] : bass ? 0.16 : 0.24
+  const attack = Math.min(length / 3, (lead ? 0.024 : bass ? 0.17 : 0.09) * SAMPLE_RATE)
+  const release = Math.min(length / 2, (lead ? 0.17 : 0.31) * SAMPLE_RATE)
+  for (let i = 0; i < length; i++) {
+    const phase = i * step
+    const rest = 1 - i / length
+    const decay = lead ? 0.24 + 0.76 * rest * rest : 0.68 + 0.32 * rest
+    const envelope = Math.min(1, i / attack, (length - 1 - i) / release) * decay
+    const over = harmonic * (0.32 + rest * 0.68)
+    pcm[first + i] += (sin(phase) + over * sin(phase * (lead && color === 2 ? 3.01 : 2))) * gain * envelope
   }
+}
+
+// Таблица осциллятора создаётся только при первой музыке. Параметр sin даёт
+// сравнить тот же сигнал с точной формулой, не меняя партитуру и огибающие.
+export function seaTrack(level = 1, sin = sineLookup) {
+  if (sin === sineLookup && !wave) {
+    wave = Float32Array.from({ length: waveSize + 1 }, (_, i) => Math.sin((i * tau) / waveSize))
+  }
+  const { seconds, barSeconds, events, color, surf } = coastalScore(level)
+  const pcm = new Float32Array(Math.round(seconds * SAMPLE_RATE))
+  const tick = barSeconds / BAR
+  water(pcm, 0, seconds, 0.21, surf, false, sin)
+  for (const [voice, at, span, midi, weight] of events)
+    scoreTone(pcm, at * tick, span * tick, midi, weight, voice, color, sin)
   // Сводим оба конца к нулю, в повторе нет щелчка.
   const seam = Math.round(0.045 * SAMPLE_RATE)
   for (let i = 0; i < seam; i++) {
@@ -180,6 +190,7 @@ export function makeSoundscape(
 ) {
   let context,
     scene = 'silent',
+    level = 1,
     master,
     music,
     effectsBus,
@@ -218,7 +229,7 @@ export function makeSoundscape(
       bed = null
     }
     if (on && !bed) {
-      bedBuffer ??= buffer(seaTrack())
+      bedBuffer ??= buffer(seaTrack(level))
       bed = context.createBufferSource()
       bed.buffer = bedBuffer
       bed.loop = true
@@ -276,12 +287,19 @@ export function makeSoundscape(
       context = null
     }
   }
-  function update(next, prefs) {
+  function update(next, prefs, chart = 1, rewind = false) {
     const previous = scene
+    if (chart !== level || rewind) {
+      loop(false)
+      bedOffset = 0
+      // Тот же этап повторно использует PCM, другая карта заменяет его.
+      if (chart !== level) bedBuffer = null
+      level = chart
+    }
     scene = next
     musicOn = prefs.sound && prefs.music !== false
     fxOn = prefs.sound && prefs.effects !== false
-    if (context && previous !== scene) hush()
+    if (context && (rewind || previous !== scene)) hush()
     synchronize()
   }
   function play(cue) {

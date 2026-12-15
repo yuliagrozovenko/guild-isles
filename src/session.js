@@ -17,6 +17,7 @@ export async function session(options) {
     resultOpen = false,
     pending = false,
     started = false,
+    scoreLevel = 1,
     active = false
   const holds = new Set()
   const api = {
@@ -59,7 +60,7 @@ export async function session(options) {
       sync()
     },
   }
-  function sync() {
+  function sync(rewind = false) {
     if (!sdk || !game) return
     const locked = holds.size > 0 || document.hidden
     root.inert = locked
@@ -67,7 +68,12 @@ export async function session(options) {
     const running = !locked && !modal.open && !finished && started && !sdk.recoveryPending
     // У результата звучит только короткая каденция. В меню, разведке,
     // при рекламе и в скрытой вкладке молчат обе шины.
-    audio.update(running ? 'play' : !locked && resultOpen && modal.open ? 'result' : 'silent', api.data)
+    audio.update(
+      running ? 'play' : !locked && resultOpen && modal.open ? 'result' : 'silent',
+      api.data,
+      scoreLevel,
+      rewind
+    )
     if (active === running) return
     active = running
     game.focus?.(running)
@@ -94,8 +100,8 @@ export async function session(options) {
     finished = resultOpen = false
     started = !!options.immediate
     if (!restore) api.data.run = null
-    sync()
     game.load(api.data.level, restore ? api.data.run : null)
+    scoreLevel = api.data.level
     if (!restore) api.save(true)
     if (sdk.recoveryPending) {
       show(
@@ -105,7 +111,7 @@ export async function session(options) {
         { reload: () => location.reload() }
       )
     }
-    sync()
+    sync(true)
   }
   function show(title, content, handlers, back, result = false) {
     if (pending) return

@@ -1,8 +1,11 @@
 import { launchBrowser } from './browser.mjs'
 import { readFile, mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { unzipSync } from 'fflate'
 import assert from 'node:assert/strict'
 import { fresh } from '../src/campaign.js'
+import { seaTrack } from '../src/sound.js'
 import { LEGACY_SAVE_KEY, SAVE_KEY } from '../src/platform.js'
 
 const browser = await launchBrowser()
@@ -16,13 +19,16 @@ async function open(
     initialInsets = null,
     recovery = null,
     probeAudio = false,
+    loadFromDisk = false,
   } = {}
 ) {
-  const page = await browser.newPage({ viewport, hasTouch: true, reducedMotion: 'reduce' })
+  const page = await browser.newPage({ viewport, hasTouch: !loadFromDisk, reducedMotion: 'reduce' })
   if (probeAudio)
     await page.addInitScript(() => {
       const Native = window.AudioContext
       const trace = (window.audioTrace = { contexts: [], starts: [], live: new Set(), lastEffect: null })
+      const bufferIds = new WeakMap()
+      let nextId = 0
       window.AudioContext = class extends Native {
         constructor(...args) {
           super(...args)
@@ -35,7 +41,14 @@ async function open(
         if (trace.contexts.includes(this.context)) {
           const sample = this.buffer.getChannelData(0)
           const signature = [641, 1277, 1931].map((i) => sample[i]).join(':')
-          trace.starts.push({ loop: this.loop, length: sample.length, signature })
+          if (!bufferIds.has(this.buffer)) bufferIds.set(this.buffer, ++nextId)
+          trace.starts.push({
+            loop: this.loop,
+            length: sample.length,
+            signature,
+            id: bufferIds.get(this.buffer),
+            offset: args[1],
+          })
           trace.live.add(this)
           this.addEventListener('ended', () => trace.live.delete(this))
           if (!this.loop) trace.lastEffect = this.buffer
@@ -66,6 +79,12 @@ async function open(
       { s: recovery, key: SAVE_KEY + ':browser' }
     )
   const offline = mode === 'offline'
+  if (loadFromDisk) {
+    assert.ok(offline)
+    await page.goto(pathToFileURL(resolve('release/GuildIsles.html')).href)
+    await page.waitForSelector('#i0')
+    return page
+  }
   const zip = offline
     ? { 'index.html': await readFile('release/GuildIsles.html') }
     : unzipSync(await readFile('release/' + mode + '.zip'))
@@ -274,6 +293,106 @@ async function checkCounterattack() {
 const act = (name) => '[data-act="' + name + '"]'
 const onTurn = (page, turn, max) =>
   page.waitForFunction((text) => document.querySelector('#turn').textContent === text, `${turn}/${max}`)
+
+async function checkMapScores() {
+  for (const loadFromDisk of [false, true]) {
+    const level = loadFromDisk ? 241 : 1
+    const seed = { ...fresh(), level, stars: Array(499).fill(3), effects: false }
+    const page = await open(loadFromDisk ? 'offline' : 'web', {
+      viewport: loadFromDisk ? { width: 1280, height: 720 } : { width: 320, height: 568 },
+      loadFromDisk,
+      probeAudio: true,
+      seed,
+    })
+    const pick = (selector) => (loadFromDisk ? page.click(selector) : page.tap(selector))
+    const playing = () =>
+      page.evaluate(() => {
+        const trace = window.audioTrace
+        const live = [...trace.live].filter((source) => source.loop)
+        const samples = live[0]?.buffer.getChannelData(0)
+        return {
+          live: live.length,
+          context: trace.contexts.length,
+          last: trace.starts.filter((source) => source.loop).at(-1),
+          sample: samples && Array.from({ length: 31 }, (_, i) => samples[617 + i * 1229]),
+        }
+      })
+    const verify = async (stage) => {
+      const current = await playing()
+      assert.equal(current.live, 1)
+      const reference = seaTrack(stage)
+      assert.equal(current.last.length, reference.length)
+      assert.ok(
+        current.sample.every((n, i) => Math.abs(n - reference[617 + i * 1229]) < 0.000002),
+        'В буфере браузера играет партитура этапа ' + stage
+      )
+      return current.last
+    }
+
+    assert.equal((await playing()).context, 0)
+    await pick('#half')
+    const first = await verify(level)
+    assert.equal(first.offset, 0)
+    await page.waitForFunction(() => window.audioTrace.contexts[0].currentTime >= 0.15)
+    await pick('#inspect')
+    const target = page.locator('.forecast:not([hidden])').first()
+    if (loadFromDisk) await target.click()
+    else await target.tap()
+    await page.waitForSelector(act('discard'))
+    assert.equal((await playing()).live, 0, 'Разведка не проигрывает музыку карты')
+    await page.keyboard.press('Escape')
+    const resumed = await verify(level)
+    assert.equal(resumed.id, first.id)
+    assert.ok(resumed.offset >= 0.1)
+
+    await pick('#menu')
+    await pick(act('restart'))
+    const restarted = await verify(level)
+    assert.equal(restarted.id, first.id)
+    assert.equal(restarted.offset, 0)
+    await pick('#menu')
+    await pick(act('map'))
+    assert.equal((await playing()).live, 0, 'Просмотр списка не выбирает музыку')
+    await pick(act(level + 1))
+    assert.equal((await playing()).live, 0)
+    await pick(act('yes'))
+    const neighbour = await verify(level + 1)
+    assert.notEqual(neighbour.id, first.id)
+    assert.equal(neighbour.offset, 0)
+    assert.notEqual(neighbour.signature, first.signature)
+    await pick('#menu')
+    await pick(act('map'))
+    await pick(act('frontier'))
+    await pick(act(500))
+    await pick(act('yes'))
+    const last = await verify(500)
+    assert.notEqual(last.id, neighbour.id)
+    assert.equal(last.offset, 0)
+
+    // Реальное воспроизведение буфера Chromium вокруг стыка двух петель.
+    const boundary = await page.evaluate(async () => {
+      const live = [...window.audioTrace.live].find((source) => source.loop)
+      const render = new OfflineAudioContext(1, 12000, live.buffer.sampleRate)
+      const voice = render.createBufferSource()
+      voice.buffer = live.buffer
+      voice.loop = true
+      voice.connect(render.destination)
+      voice.start(0, live.buffer.duration - 6000 / live.buffer.sampleRate)
+      const pcm = (await render.startRendering()).getChannelData(0)
+      return {
+        peak: pcm.reduce((m, n) => Math.max(m, Math.abs(n)), 0),
+        seam: Math.abs(pcm[6000] - pcm[5999]),
+        before: pcm.slice(0, 5800).some((n) => Math.abs(n) > 0.008),
+        after: pcm.slice(6200).some((n) => Math.abs(n) > 0.008),
+      }
+    })
+    assert.ok(boundary.peak < 0.2 && boundary.seam < 0.0001 && boundary.before && boundary.after, boundary)
+    console.log(
+      `Score: ${loadFromDisk ? 'desktop file' : '320px touch'} ${level}/${level + 1}/500, real PCM, rewind, cache and seam`
+    )
+    await page.close()
+  }
+}
 
 async function checkAudio() {
   const page = await open('yandex-ads', {
@@ -658,6 +777,7 @@ try {
   await checkCounterattack()
   await checkRouteReport()
   await checkAudio()
+  await checkMapScores()
   await checkExpedition()
   await checkCompactExpedition()
   await checkRecovery()

@@ -69,6 +69,7 @@ function fakeContext() {
     state: 'suspended',
     currentTime: 0,
     created: 0,
+    rendered: 0,
     async resume() {
       c.state = 'running'
     },
@@ -81,6 +82,7 @@ function fakeContext() {
       return node
     },
     createBuffer(channels, length, rate) {
+      c.rendered++
       const samples = new Float32Array(length)
       return { duration: length / rate, getChannelData: () => samples }
     },
@@ -88,7 +90,8 @@ function fakeContext() {
       c.created++
       const node = {
         connect() {},
-        start() {
+        start(when, offset) {
+          node.offset = offset
           sources.add(node)
         },
         stop() {
@@ -101,6 +104,43 @@ function fakeContext() {
   }
   return c
 }
+test('compile only the audible chart; pauses retain the buffer and rewind only on actual loads', () => {
+  const c = fakeContext()
+  const sound = makeSoundscape(() => c)
+  const on = { sound: true, effects: false }
+  const track = () => [...c.sources][0]
+  sound.update('play', on, 1, true)
+  assert.equal(c.rendered, 0)
+  sound.unlock()
+  assert.equal(c.rendered, 1)
+  const first = track().buffer
+  c.currentTime = 3.125
+  sound.update('silent', on, 1)
+  assert.equal(c.sources.size, 0)
+  c.currentTime = 6.25
+  sound.update('play', on, 1)
+  assert.equal(track().buffer, first)
+  assert.equal(track().offset, 3.125)
+  sound.update('play', on, 1, true)
+  assert.equal(track().buffer, first)
+  assert.equal(track().offset, 0)
+  assert.equal(c.rendered, 1)
+
+  sound.update('silent', on, 161, true)
+  sound.update('silent', on, 241, true)
+  sound.update('play', { ...on, music: false }, 500, true)
+  assert.equal(c.rendered, 1)
+  assert.equal(c.sources.size, 0)
+  sound.update('play', on, 500)
+  assert.equal(c.rendered, 2)
+  assert.equal(track().offset, 0)
+  assert.notEqual(track().buffer, first)
+  sound.update('play', on, 1, true)
+  assert.equal(c.rendered, 3)
+  assert.equal(c.sources.size, 1)
+  assert.notEqual(track().buffer, first)
+  assert.deepEqual(track().buffer.getChannelData(0), first.getChannelData(0))
+})
 test('locked until gesture, one looping track, four effect voices and no queued notes after pause', async () => {
   const ctx = fakeContext()
   let gate = 0
