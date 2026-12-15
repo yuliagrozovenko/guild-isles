@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { coastalScore } from '../src/sea-score.js'
+import { coastalScore, TRIAL_SCORE } from '../src/sea-score.js'
 import { SAMPLE_RATE, seaTrack } from '../src/sound.js'
 
-const levels = [1, 241, 500]
+const levels = [1, 241, 500, TRIAL_SCORE]
 const sin = Math.sin
 
 function measure(level, reference) {

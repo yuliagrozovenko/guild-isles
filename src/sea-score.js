@@ -4,6 +4,89 @@ export const BAR = 24
 export const LEAD = 0
 export const BASS = 1
 export const ECHO = 2
+export const TRIAL_SCORE = 'two-beacons'
+
+// «Огни фарватера». Ответ второго маяка вступает с затакта;
+// после ложной каденции опускаем зов на октаву в эхо и возвращаемся к ре.
+// В такте 6/8 каждая восьмая занимает четыре доли сетки.
+function lighthouseScore() {
+  const barSeconds = 2.8
+  const events = []
+  const harmony = [
+    [38, 45, 53],
+    [34, 41, 50],
+    [41, 48, 57],
+    [36, 43, 52],
+    [38, 45, 53],
+    [43, 50, 58],
+    [33, 40, 49],
+    [38, 45, 53],
+  ]
+  const melody = [
+    [
+      [0, 6, 62],
+      [8, 3, 69],
+      [12, 9, 65],
+    ],
+    [
+      [4, 7, 70],
+      [12, 5, 69],
+      [18, 5, 65],
+    ],
+    [
+      [0, 3, 64],
+      [4, 6, 65],
+      [12, 11, 69],
+    ],
+    [
+      [0, 7, 67],
+      [8, 3, 64],
+      [12, 5, 60],
+      [20, 3, 64],
+    ],
+    [
+      [0, 6, 65],
+      [8, 3, 69],
+      [12, 9, 74],
+    ],
+    [
+      [4, 5, 70],
+      [10, 5, 67],
+      [16, 7, 62],
+    ],
+    [
+      [0, 3, 64],
+      [4, 7, 69],
+      [12, 3, 64],
+      [16, 5, 61],
+    ],
+    [
+      [0, 7, 62],
+      [8, 3, 57],
+      [12, 9, 62],
+    ],
+  ]
+  for (const [bar, [bass, fifth, third]] of harmony.entries()) {
+    const start = bar * BAR
+    events.push([BASS, start, 11, bass, 0.87], [BASS, start + 12, 9, fifth, 0.53])
+    events.push([ECHO, start + 4, 14, third, 0.55])
+    if (bar % 2 === 0) events.push([ECHO, start + 14, 9, melody[bar][0][2] - 12, 0.45])
+    for (const [at, span, midi] of melody[bar]) {
+      events.push([LEAD, start + at, span, midi, at === 0 ? 0.96 : span <= 3 ? 0.64 : 0.82])
+    }
+  }
+  return {
+    title: 'Огни фарватера',
+    metre: '6/8',
+    barSeconds,
+    seconds: 8 * barSeconds,
+    color: 1,
+    surf: 2041,
+    harmony,
+    events,
+  }
+}
+
 const scales = [
   [0, 2, 4, 5, 7, 9, 11], // Ионийский
   [0, 2, 3, 5, 7, 9, 10], // Дорийский
@@ -106,6 +189,7 @@ const fold = (midi, low) => low + ((midi - low + 24) % 12)
 // свой зов, ответ, ритм и гармонический маршрут. Номер загруженной карты —
 // единственный вход: ни ходы, ни владение портами, ни ИИ сюда не попадают.
 export function coastalScore(level) {
+  if (level === TRIAL_SCORE) return lighthouseScore()
   if (!Number.isInteger(level) || level < 1 || level > LEVELS) throw new RangeError('Неизвестная карта')
   const index = chapter(level)
   const [title, mode, tonic, metreIndex, course, motif] = themes[index]

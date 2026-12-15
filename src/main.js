@@ -7,6 +7,8 @@ import './style.css'
 import './expedition.css'
 import './route-card.css'
 import './trial.css'
+import './logbook.css'
+import { startLog } from './logbook.js'
 import { $, session } from './session.js'
 import {
   chapters,
@@ -55,6 +57,7 @@ const options = {
     'Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны. Выберите свой порт, затем соседний по пунктиру. Повторный выбор исходного порта снимает выделение. Tab перемещает фокус, Enter или пробел выбирают порт. При отправке всего флота дома останется один корабль. Можно отправить половину.',
     'Прогноз до ответа соперника: ✓ — захват, ↑ — подкрепление, ✕ — не хватает кораблей, ! — порт будет отбит. Красный пунктир идёт от флота соперника.',
     'Чтобы сначала сравнить варианты, нажмите кнопку с глазом «Разведка» и выберите соседний порт. Можно также удержать порт и отпустить. Выберите размер флота в карточке. Ход начнётся только после «Отправить». Escape или «Отмена» вернут на карту.',
+    'После первого хода откройте «Бортовой журнал» в меню или на экране итога. Листайте записи стрелками или ползунком. На схеме круги обозначают ваши порты, квадраты — чужие, пунктир — свободные. Ромб отмечает верфь. Запись ведётся с момента открытия карты и не отменяет ход.',
     'На новых картах рифы отнимают два корабля (хотя бы один доплывёт). По стрелке течения прибавляются два. Мели открыты на нечётных ходах. Стена поглощает два попадания, пока есть гарнизон.',
     'На карте с маяками нужно держать два или три сигнала (◆ и ★). При штурме нужно взять чужую крепость. Для снабжения соедините крепость со всеми отмеченными портами цепью своих портов, выделенной бирюзой. Мели цепь не прерывают. На этих картах цель нужно выполнить до конца последнего хода.',
     'После ответа соперника порты строят корабли. Обычная верфь стоит четыре и даёт ещё один за ход. В обычной битве к концу срока решает число портов, затем размер флота. Бонусные звёзды дают за быструю победу и сохранение крепости.',
@@ -63,7 +66,7 @@ const options = {
     .join(''),
 }
 const app = await session(options)
-let s, selected, half, busy, animation, inspecting, press, release
+let s, book, selected, half, busy, animation, inspecting, press, release
 const sea = $('sea')
 const land = $('land')
 const previews = forecastCache()
@@ -98,6 +101,7 @@ function load(board) {
   for (const effect of flourishes) effect.cancel()
   $('ship').hidden = true
   s = board
+  book = startLog(board)
   const { level } = s
   half = busy = inspecting = false
   press = release = null
@@ -383,6 +387,7 @@ async function turn(a) {
       if (current !== s) return
       const before = action && s.ports[action.to]?.owner
       if (!move(s, o, action)) break
+      book.record(o, action)
       previews.clear()
       selected = undefined
       refresh()
@@ -397,6 +402,7 @@ async function turn(a) {
     }
     const amount = s.ports.map((p) => p.fleet)
     tide(s)
+    book.record('tide')
     if (end()) return
     half = busy = false
     if (!s.trial) {
@@ -525,6 +531,9 @@ app.attach({
   startTrial: () => load(beaconTrial()),
   get inTrial() {
     return s.trial
+  },
+  get journal() {
+    return book.frames.length > 1 ? book : null
   },
   get moving() {
     return busy

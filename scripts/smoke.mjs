@@ -1,4 +1,5 @@
 import { launchBrowser } from './browser.mjs'
+import { checkLogbook } from './smoke-logbook.mjs'
 import { checkBeaconTrial } from './smoke-trial.mjs'
 import { readFile, mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -116,9 +117,11 @@ async function open(
         contentType: 'text/javascript',
         body: `
       window.calls=[]; window.events={}
+      document.documentElement.lang='und'
       window.YaGames={init:async()=>({
+        environment:{i18n:{get lang(){calls.push('language');return '${mode === 'yandex' ? 'ru' : 'en'}'}}},
         on:(k,fn)=>window.events[k]=fn,
-        features:{LoadingAPI:{ready:()=>calls.push('ready')},GameplayAPI:{start:()=>calls.push('start'),stop:()=>calls.push('stop')}},
+        features:{LoadingAPI:{ready:()=>calls.push('locale:'+document.documentElement.lang,'ready')},GameplayAPI:{start:()=>calls.push('start'),stop:()=>calls.push('stop')}},
         auth:{openAuthDialog:async()=>{if(window.cancelLogin)throw new Error('Cancel');localStorage.auth='true'}},
         getPlayer:async()=>({getUniqueID:()=>localStorage.auth?'123':'guest',getName:()=>'Кира',
           isAuthorized:()=>!!localStorage.auth,
@@ -782,6 +785,7 @@ try {
   await checkExpedition()
   await checkCompactExpedition()
   await checkRecovery()
+  await checkLogbook(open)
   await checkBeaconTrial(open)
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
@@ -891,6 +895,11 @@ try {
       await click('ad')
       const calls = await p.evaluate(() => window.calls)
       assert.ok(calls.includes('ready'))
+      assert.deepEqual(
+        calls.filter((x) => x === 'language' || x.startsWith('locale:') || x === 'ready'),
+        ['language', 'locale:ru', 'ready']
+      )
+      assert.ok(!calls.includes('start') || calls.indexOf('language') < calls.indexOf('start'))
       assert.equal(calls.includes('payments'), mode === 'yandex')
     }
     await p.waitForFunction(() => document.querySelector('dialog p')?.textContent.startsWith('40 '))

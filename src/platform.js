@@ -75,6 +75,11 @@ function basic() {
 export async function yandex(window, paid, pause) {
   const storeEnabled = import.meta.env?.MODE !== 'yandex-ads' && paid
   const sdk = await limit(window.YaGames.init())
+  // Сейчас переведён только русский интерфейс. Язык платформы важнее
+  // браузерного, а неизвестный код не должен скрыть единственную локаль.
+  const requested = sdk.environment?.i18n?.lang?.toLowerCase?.().split('-')[0]
+  const locale = ['ru'].find((code) => code === requested) ?? 'ru'
+  if (window.document?.documentElement) window.document.documentElement.lang = locale
   const platform = basic()
   platform.identity = 'ya'
   platform.service = 'Яндекс Игры'

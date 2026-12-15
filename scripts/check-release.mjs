@@ -24,6 +24,15 @@ for (const line of manifest.trim().split(/\r?\n/)) {
     continue
   }
   const files = unzipSync(bytes)
+  if (name.startsWith('yandex')) {
+    const paths = Object.keys(files)
+    assert.equal(paths.filter((p) => p.toLowerCase() === 'index.html').length, 1, name)
+    assert.ok(
+      paths.every((path) => !/[А-Яа-яЁё\s]/u.test(path)),
+      name
+    )
+    assert.ok(Object.values(files).reduce((sum, entry) => sum + entry.byteLength, 0) <= 100000000, name)
+  }
   for (const path of ['index.html', 'licenses.txt']) assert.ok(files[path]?.length, name + ' / ' + path)
   assert.equal(
     Buffer.from(files['index.html']).toString('utf8').includes('/sdk.js'),

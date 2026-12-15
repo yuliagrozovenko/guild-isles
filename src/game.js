@@ -302,35 +302,41 @@ export function move(s, owner, a) {
 export function choose(s, o = 2) {
   if (!s.trial && o === 2 && ((s.level <= 3 && s.turn % 2 === 1) || (s.level <= 32 && s.turn % 4 === 1)))
     return null
-  const choices = []
+  // При равенстве остаётся первый кандидат, как при стабильной сортировке.
+  // Прогноз многократно вызывает choose для одной карты. Достаточно хранить максимум.
+  let best = null
   for (const p of s.ports) {
     if (p.owner !== o || p.fleet < 2) continue
-    const nearby = p.adj.map((id) => s.ports[id])
-    for (const t of nearby) {
+    for (const id of p.adj) {
+      const t = s.ports[id]
       const trip = course(s, p.id, t.id)
       if (trip.closed) continue
       const f = trip.power
-      const canTake = f > defense(t)
+      let score
       const ahead = o === 1 ? t.x > p.x : t.x < p.x
       if (t.owner === o) {
-        if (ahead && t.adj.some((i) => s.ports[i].owner !== o))
-          choices.push({ from: p.id, to: t.id, score: 1 + f * 0.08 })
-      } else if (canTake) {
+        if (!ahead || !t.adj.some((i) => s.ports[i].owner !== o)) continue
+        score = 1 + f * 0.08
+      } else {
+        if (f <= defense(t)) continue
         const value = t.owner ? 9 : 5
         const decisive = s.mode ? objectiveValue(s, o, t) : 0
-        choices.push({
-          from: p.id,
-          to: t.id,
-          score: value + production(s, t) - defense(t) * 0.32 + (ahead ? 0.25 : 0) + decisive,
-        })
+        score = value + production(s, t) - defense(t) * 0.32 + (ahead ? 0.25 : 0) + decisive
       }
+      if (!best || score > best.score) best = { from: p.id, to: t.id, score }
     }
   }
-  return choices.sort((a, b) => b.score - a.score)[0] || null
+  return best
 }
 export function totals(s, o) {
-  const mine = s.ports.filter((p) => p.owner === o)
-  return { count: mine.length, fleet: mine.reduce((n, p) => p.fleet + n, 0) }
+  let count = 0,
+    fleet = 0
+  for (const p of s.ports)
+    if (p.owner === o) {
+      count++
+      fleet += p.fleet
+    }
+  return { count, fleet }
 }
 const ownFort = (s, owner) => (owner === 1 ? 0 : s.ports.length - 1)
 export function supply(s, owner, extra) {

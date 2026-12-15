@@ -2,6 +2,8 @@ import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
 import { contract, win, LEGACY_LEVELS, LEVELS, chapterRange, chapter } from './campaign.js'
 import { makeSoundscape } from './sound.js'
+import { logPanel, bindLog } from './logbook.js'
+import { TRIAL_SCORE } from './sea-score.js'
 import { shield } from './port-art.js'
 export const $ = (id) => document.getElementById(id)
 export function button(id, text, cls = '') {
@@ -142,6 +144,23 @@ export async function session(options) {
     resultOpen = false
     sync()
   }
+  function logButton() {
+    return game.journal && (!game.moving || finished) ? button('log', 'Бортовой журнал') : ''
+  }
+  function journal(back) {
+    if (!game.journal) return
+    const returnTo = () => {
+      back()
+      modal.querySelector('[data-act=log]')?.focus()
+    }
+    show(
+      'Бортовой журнал',
+      logPanel + button('back', finished ? 'К итогу' : 'В меню', 'primary'),
+      { back: returnTo },
+      returnTo
+    )
+    bindLog(modal, game.journal)
+  }
   function trialBrief() {
     if (game.moving) return
     show(
@@ -161,8 +180,7 @@ export async function session(options) {
     modal.close()
     finished = resultOpen = false
     started = true
-    // У испытания нет своего слота сохранения. Берём одну и ту же тему из главы «Три маяка».
-    scoreLevel = 33
+    scoreLevel = TRIAL_SCORE
     game.startTrial()
     sync(true)
     $('i0').focus({ preventScroll: true })
@@ -178,6 +196,7 @@ export async function session(options) {
         button('play', 'Продолжить', 'primary') +
         button('retry', 'С начала испытания') +
         button('campaign', 'Вернуться в кампанию') +
+        logButton() +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
         button('audio', 'Музыка и эффекты') +
         '<p class="trial-note">При выходе сохранится только партия кампании.</p>',
@@ -185,6 +204,7 @@ export async function session(options) {
         play: resume,
         retry: startTrial,
         campaign: returnToCampaign,
+        log: () => journal(trialMenu),
         sound: () => {
           mute()
           trialMenu()
@@ -209,14 +229,18 @@ export async function session(options) {
     const coach = won
       ? ''
       : `<details class="trial-coach"><summary>Что попробовать</summary><p>${trialHint(lost)}</p></details>`
-    show(
-      won ? 'Оба маяка горят!' : lost ? 'Порт потерян' : 'Ходы закончились',
-      `<p class="watch-order">◆ Маяки ${lit}/2 · Ходов ${turns}/6</p><p>${reason}</p>` +
-        (won ? actions : `<div class="trial-result-actions">${actions}</div>${coach}`),
-      { retry: startTrial, campaign: returnToCampaign },
-      returnToCampaign,
-      true
-    )
+    const outcome = () =>
+      show(
+        won ? 'Оба маяка горят!' : lost ? 'Порт потерян' : 'Ходы закончились',
+        `<p class="watch-order">◆ Маяки ${lit}/2 · Ходов ${turns}/6</p><p>${reason}</p>` +
+          (won
+            ? actions + logButton()
+            : `<div class="trial-result-actions">${actions}</div><div class="trial-log-row">${coach}${button('log', 'Ходы')}</div>`),
+        { retry: startTrial, campaign: returnToCampaign, log: () => journal(outcome) },
+        returnToCampaign,
+        true
+      )
+    outcome()
     audio.play(won ? 'win' : 'loss')
   }
   function finish(stars, summary, achieved = false) {
@@ -238,6 +262,7 @@ export async function session(options) {
       },
       levels: () => stages(chapter(s.level), result),
       shop: () => shop(result),
+      log: () => journal(result),
     }
     function result() {
       const medals = stars
@@ -253,7 +278,8 @@ export async function session(options) {
             : '') +
           button('again', 'Ещё раз', stars ? '' : 'primary') +
           button('levels', options.map) +
-          button('shop', options.shop),
+          button('shop', options.shop) +
+          logButton(),
         actions,
         undefined,
         true
@@ -417,6 +443,7 @@ export async function session(options) {
           ? '<button disabled>Испытание доступно после хода</button>'
           : button('trial', 'Испытание · Два маяка', 'trial-link')) +
         button('restart', 'Начать заново') +
+        logButton() +
         button('shop', options.shop) +
         button('help', 'Как играть') +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
@@ -427,6 +454,7 @@ export async function session(options) {
         map: () => stages(),
         trial: trialBrief,
         restart: () => load(),
+        log: () => journal(menu),
         shop: () => shop(),
         sound: () => {
           mute()
