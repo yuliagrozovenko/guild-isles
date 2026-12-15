@@ -71,6 +71,69 @@ dialog .shield {
   color: #fff6a2;
   outline: 2px solid #ffda64;
 }
+.trial-result-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.trial-result-actions button {
+  margin: 0;
+  padding: 6px;
+  font-size: 14px;
+}
+.trial-coach {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff8df;
+  color: var(--headline);
+  text-align: left;
+}
+.trial-coach summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 11px 12px;
+  border-radius: 11px;
+}
+.trial-coach summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+dialog .trial-coach p {
+  margin: 0;
+  padding: 0 12px 12px;
+  color: var(--ink);
+  font-size: 14px;
+}
+@media (max-height: 420px) {
+  /* Системные отступы ВК/ОК сокращают окно. Сжимаем только поля и заголовки,
+     а не 44-пиксельные кнопки. Раскрытый текст можно прокрутить в диалоге. */
+  dialog:has(.trial-result-actions) {
+    padding: 6px 8px;
+  }
+  dialog:has(.trial-result-actions) h2 {
+    margin: 0 0 3px;
+    font-size: clamp(20px, 5vw, 24px);
+  }
+  dialog:has(.trial-result-actions) > p {
+    margin: 3px 0;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  dialog:has(.trial-result-actions) .watch-order {
+    padding: 5px 4px;
+  }
+  .trial-result-actions {
+    gap: 5px;
+  }
+  .trial-result-actions button {
+    padding: 4px;
+    line-height: 1.15;
+  }
+  .trial-coach {
+    margin-top: 4px;
+  }
+}
 #turn.last-turn {
   color: #a23221;
 }

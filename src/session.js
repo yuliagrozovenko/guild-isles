@@ -7,6 +7,12 @@ export const $ = (id) => document.getElementById(id)
 export function button(id, text, cls = '') {
   return `<button data-act="${id}" class="${cls}">${text}</button>`
 }
+function trialHint(lost) {
+  if (!lost) return 'Наметьте два подхода к маякам. Можно ли взять второй, не перебрасывая флот с первого?'
+  if (lost.kind === 3)
+    return 'Перед выходом из крепости сравните варианты «Весь флот» и «Половина» в «Разведке». Строка «Останется дома» покажет, сколько кораблей будет защищать порт.'
+  return 'Откройте «Разведку» кнопкой с глазом. Если прогноз предупреждает о потере гавани, проверьте другой маршрут или размер флота до отправки.'
+}
 export async function session(options) {
   const modal = $('modal'),
     root = $('game')
@@ -196,13 +202,17 @@ export async function session(options) {
     const reason = won
       ? 'Крепость и гавань под вашей защитой.'
       : lost
-        ? `${lost.label} потеряна. Попробуйте оставить больше кораблей дома.`
-        : 'За шесть ходов не удалось зажечь оба маяка одновременно.'
+        ? `${lost.label} потеряна.`
+        : 'Оба родных порта удержаны. Не хватило маяков.'
+    const actions =
+      button('retry', 'Повторить испытание', 'primary') + button('campaign', 'Вернуться в кампанию')
+    const coach = won
+      ? ''
+      : `<details class="trial-coach"><summary>Что попробовать</summary><p>${trialHint(lost)}</p></details>`
     show(
       won ? 'Оба маяка горят!' : lost ? 'Порт потерян' : 'Ходы закончились',
       `<p class="watch-order">◆ Маяки ${lit}/2 · Ходов ${turns}/6</p><p>${reason}</p>` +
-        button('retry', 'Повторить испытание', 'primary') +
-        button('campaign', 'Вернуться в кампанию'),
+        (won ? actions : `<div class="trial-result-actions">${actions}</div>${coach}`),
       { retry: startTrial, campaign: returnToCampaign },
       returnToCampaign,
       true
