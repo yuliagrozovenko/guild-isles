@@ -1,8 +1,63 @@
 import { connectYandexStore } from './market.js'
 import { fresh, readSave } from './campaign.js'
+import { validCheckpoint } from './game.js'
 import { PRODUCT } from './product.js'
 export { PRODUCT }
-const key = 'guild_isles_v1'
+export const LEGACY_SAVE_KEY = 'guild_isles_v1'
+export const SAVE_KEY = 'guild_isles_expeditions_v1'
+const hasData = (raw) => raw != null && raw !== ''
+function remoteProgress(platform, current, previous) {
+  const modern = hasData(current)
+  const source = modern ? current : previous
+  platform.remote = readSave(source)
+  platform.legacyRemote = !modern && !!platform.remote
+  platform.saveBlocked = hasData(source) && !platform.remote
+}
+function retainsKnownProgress(remote, local) {
+  if (remote.run !== null && remote.run !== undefined && !validCheckpoint(remote.level, remote.run))
+    return false
+  if (!local) return true
+  if (!local.stars.every((stars, level) => remote.stars[level] >= stars)) return false
+  if (local.medals?.some((level) => !remote.medals?.includes(level))) return false
+  const before = local.run
+  if (!before) return true
+  const after = remote.run
+  if (!after || after.level !== before.level || after.turn < before.turn) return false
+  return after.turn > before.turn || JSON.stringify(after.ports) === JSON.stringify(before.ports)
+}
+function encodeBridge(state) {
+  // Старые оболочки Bridge расходуют место и на JSON-экранирование.
+  // 500 звёзд храним в 500 цифрах, печати — по две цифры base36.
+  return JSON.stringify({
+    ...state,
+    stars: state.stars.join(''),
+    medals: state.medals?.map((n) => n.toString(36).padStart(2, '0')).join(''),
+    packed: 1,
+  })
+}
+function decodeBridge(value) {
+  if (!hasData(value)) return value
+  try {
+    const data = JSON.parse(value)
+    if (data?.packed === undefined)
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : value
+    const { packed, stars, medals, ...rest } = data
+    if (
+      packed !== 1 ||
+      typeof stars !== 'string' ||
+      !/^[1-3]*$/.test(stars) ||
+      (medals !== undefined && (typeof medals !== 'string' || !/^(?:[a-z0-9]{2})*$/.test(medals)))
+    )
+      return value
+    return {
+      ...rest,
+      stars: Array.from(stars, Number),
+      ...(medals !== undefined ? { medals: medals.match(/.{2}/g)?.map((n) => parseInt(n, 36)) || [] } : {}),
+    }
+  } catch {
+    return value
+  }
+}
 function limit(promise, ms = 3500) {
   let timer
   return Promise.race([
@@ -63,7 +118,12 @@ export async function yandex(window, paid, pause) {
         platform.premium = platform.golden = platform.effect = false
         platform.reserve = 0
         platform.withdraw = platform.restore = platform.buy = null
-        platform.conflict = platform.pending = false
+        platform.conflict =
+          platform.pending =
+          platform.saveBlocked =
+          platform.legacyRemote =
+          platform.recoveryPending =
+            false
         player = null
         platform.premium = false
         await cloud().catch(() => {
@@ -75,13 +135,14 @@ export async function yandex(window, paid, pause) {
         return platform.authorized
       }
     } else platform.login = null
-    const data = await limit(player.getData([key]))
-    platform.remote = readSave(data[key])
-    platform.write = (state) => current.setData({ [key]: state }, true)
+    const data = await limit(player.getData([SAVE_KEY, LEGACY_SAVE_KEY]))
+    remoteProgress(platform, data[SAVE_KEY], data[LEGACY_SAVE_KEY])
+    platform.write = platform.saveBlocked ? null : (state) => current.setData({ [SAVE_KEY]: state }, true)
   }
   async function store() {
+    if (platform.saveBlocked) return
     const payments = await limit(sdk.getPayments({ signed: false }))
-    await connectYandexStore(platform, payments, player, key, limit)
+    await connectYandexStore(platform, payments, player, SAVE_KEY, limit, LEGACY_SAVE_KEY)
   }
   await cloud().catch(() => {
     player = null
@@ -137,9 +198,18 @@ export async function vk(bridge, query, pause) {
     if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
   })
   async function cloud() {
-    const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [key] }))
-    platform.remote = readSave(keys.find((k) => k.key === key)?.value)
-    platform.write = (state) => bridge.send('VKWebAppStorageSet', { key, value: JSON.stringify(state) })
+    const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [SAVE_KEY, LEGACY_SAVE_KEY] }))
+    const read = (key) => keys.find((k) => k.key === key)?.value
+    remoteProgress(platform, decodeBridge(read(SAVE_KEY)), read(LEGACY_SAVE_KEY))
+    platform.write = platform.saveBlocked
+      ? null
+      : async (state) => {
+          const result = await bridge.send('VKWebAppStorageSet', {
+            key: SAVE_KEY,
+            value: encodeBridge(state),
+          })
+          if (result?.result !== true) throw Error('Save not confirmed')
+        }
   }
   async function ads() {
     const args = { ad_format: 'reward' }
@@ -188,8 +258,12 @@ export async function connect(pause) {
 
 // Writes are serialized. While one is in flight, only retain the latest state.
 export function storage(platform) {
-  const localKey = key + ':' + platform.identity
+  const localKey = SAVE_KEY + ':' + platform.identity
+  const oldKey = LEGACY_SAVE_KEY + ':' + platform.identity
   let local = null
+  let modern = false
+  let corrupt = false
+  let reread = false
   const flag = localKey + ':reread'
   platform.reread = () => {
     try {
@@ -197,21 +271,42 @@ export function storage(platform) {
     } catch {}
   }
   try {
-    if (localStorage.getItem(flag) && platform.write) {
-      localStorage.removeItem(flag)
-      localStorage.removeItem(localKey)
-    } else local = readSave(localStorage.getItem(localKey))
+    reread = !!localStorage.getItem(flag)
+    const current = localStorage.getItem(localKey)
+    modern = hasData(current)
+    local = readSave(modern ? current : localStorage.getItem(oldKey))
+    corrupt = modern && !local
   } catch {
     /* private browsing */
   }
-  let state =
-    local && (!platform.remote || local.updated >= platform.remote.updated)
-      ? local
-      : platform.remote || fresh()
+  const backup = local
+  // Копия старой программы не должна перекрывать новую только из-за даты
+  // записи. Сравнение даты применяется к двум копиям одного формата/ключа.
+  if (!modern && platform.remote && !platform.legacyRemote) local = null
+  const preferLocal =
+    local &&
+    (!platform.remote || (modern && platform.legacyRemote) || local.updated >= platform.remote.updated)
+  let state = preferLocal ? local : platform.remote || fresh()
+  if (corrupt) platform.saveBlocked = true
   if (platform.server && platform.remote && local && platform.revision !== local.serverRevision) local = null
   if (platform.server && platform.remote) {
     // Retain a newer offline snapshot only if its base revision still matches.
     if (!local || platform.revision !== local.serverRevision) state = structuredClone(platform.remote)
+  }
+  // После неясного списания облако должно подтвердить и баланс, и прогресс.
+  // Наличие функции записи не доказывает, что облачная копия уже доступна.
+  const confirmed =
+    reread &&
+    !!platform.write &&
+    !platform.saveBlocked &&
+    !!platform.remote &&
+    !platform.legacyRemote &&
+    retainsKnownProgress(platform.remote, backup)
+  if (reread && !confirmed) {
+    platform.recoveryPending = platform.conflict = true
+    state = backup || state
+  } else if (confirmed) {
+    state = structuredClone(platform.remote)
   }
   const write = platform.write
   let inFlight = Promise.resolve()
@@ -221,6 +316,14 @@ export function storage(platform) {
         localKey,
         JSON.stringify(platform.server ? { ...state, serverRevision: platform.revision } : state)
       )
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (confirmed && cache()) {
+    try {
+      localStorage.removeItem(flag)
     } catch {}
   }
   let timer,
@@ -229,7 +332,8 @@ export function storage(platform) {
     retries = 0,
     disposed = false
   async function flush() {
-    if (disposed || writing || !pending || platform.conflict || platform.uncertain) return
+    if (disposed || writing || !pending || platform.conflict || platform.uncertain || platform.saveBlocked)
+      return
     writing = true
     clearTimeout(timer)
     const next = pending
@@ -255,7 +359,7 @@ export function storage(platform) {
     timer = setTimeout(flush, 1700 * 2 ** retries)
   }
   function persist(immediate = false) {
-    if (disposed || platform.conflict || platform.uncertain) return
+    if (disposed || platform.conflict || platform.uncertain || platform.saveBlocked) return
     state.updated = Math.max(state.updated + 1, Date.now())
     cache()
     if (!write || platform.conflict) return
@@ -268,7 +372,7 @@ export function storage(platform) {
     platform.transfer = async () => {
       await inFlight.catch(() => {})
       if (pending) await flush()
-      if (disposed || pending || writing || platform.conflict) return false
+      if (disposed || pending || writing || platform.conflict || platform.saveBlocked) return false
       const ok = await platform.withdraw(state)
       if (ok) cache()
       return ok

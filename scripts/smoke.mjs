@@ -3,12 +3,19 @@ import { readFile, mkdir } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import assert from 'node:assert/strict'
 import { fresh } from '../src/campaign.js'
+import { LEGACY_SAVE_KEY, SAVE_KEY } from '../src/platform.js'
 
 const browser = await launchBrowser()
 const errors = []
 async function open(
   mode,
-  { viewport = { width: 1280, height: 720 }, seed = null, client = 'ok', initialInsets = null } = {}
+  {
+    viewport = { width: 1280, height: 720 },
+    seed = null,
+    client = 'ok',
+    initialInsets = null,
+    recovery = null,
+  } = {}
 ) {
   const page = await browser.newPage({ viewport, hasTouch: true, reducedMotion: 'reduce' })
   page.setDefaultTimeout(16000)
@@ -17,7 +24,18 @@ async function open(
     if (m.type() === 'error') errors.push(mode + ' ' + m.text().slice(0, 200))
   })
   if (seed)
-    await page.addInitScript((s) => localStorage.setItem('guild_isles_v1:browser', JSON.stringify(s)), seed)
+    await page.addInitScript(({ s, key }) => localStorage.setItem(key, JSON.stringify(s)), {
+      s: seed,
+      key: LEGACY_SAVE_KEY + ':browser',
+    })
+  if (recovery)
+    await page.addInitScript(
+      ({ s, key }) => {
+        localStorage.setItem(key, JSON.stringify(s))
+        localStorage.setItem(key + ':reread', '1')
+      },
+      { s: recovery, key: SAVE_KEY + ':browser' }
+    )
   const offline = mode === 'offline'
   const zip = offline
     ? { 'index.html': await readFile('release/GuildIsles.html') }
@@ -225,11 +243,205 @@ async function checkCounterattack() {
 }
 
 const act = (name) => '[data-act="' + name + '"]'
+const onTurn = (page, turn, max) =>
+  page.waitForFunction((text) => document.querySelector('#turn').textContent === text, `${turn}/${max}`)
+
+async function route(page, from, to, half = false) {
+  const selected = page.locator('#land .selected')
+  if ((await selected.count()) && (await selected.getAttribute('id')) !== 'i' + from) await selected.tap()
+  if (!(await page.locator('#i' + from + '.selected').count())) await page.tap('#i' + from)
+  if (half) await page.tap('#half')
+  await page.tap('#i' + to + ' .forecast')
+}
+
+async function checkExpedition() {
+  const old = { ...fresh(), level: 160, stars: Array(160).fill(3), medals: [160], credits: 220 }
+  const page = await open('offline', {
+    viewport: { width: 390, height: 844 },
+    seed: old,
+  })
+  await page.tap('#menu')
+  await page.tap(act('map'))
+  await page.tap(act('frontier'))
+  assert.match(await page.textContent('.pages b'), /Глава 11 \/ 27.*Зубы рифа/)
+  assert.equal(await page.locator('.levels button').count(), 20)
+  assert.equal(await page.locator('.levels button:enabled').count(), 1)
+  await page.tap(act('161'))
+  await page.tap(act('yes'))
+  assert.match(await page.textContent('#mission'), /Этап 161/)
+  assert.ok(await page.locator('#routes .lane-mark.reef').count())
+  await route(page, 0, 1)
+  await onTurn(page, 2, 24)
+  await page.reload()
+  await page.waitForSelector('#i1.is1')
+  await onTurn(page, 2, 24)
+  await route(page, 1, 3)
+  await onTurn(page, 3, 24)
+  await route(page, 3, 2)
+  await page.waitForSelector(act('next'))
+  const newSave = await page.evaluate((key) => JSON.parse(localStorage.getItem(key + ':browser')), SAVE_KEY)
+  assert.equal(newSave.stars.length, 161)
+  assert.equal(newSave.stars[160], 3)
+  assert.equal(
+    await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key + ':browser')).stars.length,
+      LEGACY_SAVE_KEY
+    ),
+    160
+  )
+  await page.tap(act('next'))
+  assert.match(await page.textContent('#mission'), /Этап 162/)
+  await page.close()
+
+  const tide = await open('web', {
+    viewport: { width: 320, height: 568 },
+    seed: { ...fresh(), level: 201, stars: Array(200).fill(2) },
+  })
+  await route(tide, 0, 1)
+  await onTurn(tide, 2, 24)
+  await tide.tap('#i1')
+  assert.equal(await tide.textContent('#i3 .forecast'), '≈')
+  assert.match(await tide.getAttribute('#i3', 'aria-label'), /Мель закрыта/)
+  await tide.tap('#i3 .forecast')
+  assert.equal(await tide.textContent('#turn'), '2/24')
+  assert.match(await tide.textContent('#status'), /Мель закрыта/)
+  await tide.tap('#wait')
+  await onTurn(tide, 3, 24)
+  await tide.tap('#i1')
+  assert.doesNotMatch(await tide.getAttribute('#i3', 'aria-label'), /Мель закрыта/)
+  assert.equal(await tide.locator('#sea').evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
+  await tide.close()
+
+  for (const [level, mission, max, path] of [
+    [
+      241,
+      /2 маяка/,
+      22,
+      [
+        [0, 1],
+        [1, 4],
+      ],
+    ],
+    [
+      418,
+      /крепость с ★ и ◆/,
+      21,
+      [
+        [0, 2],
+        [2, 3],
+        [3, 4],
+      ],
+    ],
+    [
+      461,
+      /3 маяка/,
+      21,
+      [
+        [0, 2],
+        [2, 5],
+        [1, 4],
+      ],
+    ],
+    [
+      500,
+      /чужой форт/,
+      20,
+      [
+        [0, 2],
+        [2, 4],
+        [4, 5, true],
+        [5, 7],
+        [0, 1],
+        [4, 6],
+        [7, 9],
+      ],
+    ],
+  ]) {
+    const example = await open('web', {
+      viewport: { width: 568, height: 320 },
+      seed: { ...fresh(), level, stars: Array(level - 1).fill(3) },
+    })
+    assert.match(await example.textContent('#mission'), mission)
+    if (level === 418) {
+      await example.emulateMedia({ reducedMotion: 'no-preference' })
+      assert.ok(
+        await example.locator('#i0 .port-art').evaluate((el) => el.getAnimations({ subtree: true }).length)
+      )
+      await example.tap('#menu')
+      assert.equal(await example.locator('#sea.paused').count(), 1)
+      await example.tap(act('play'))
+      assert.equal(await example.locator('#sea.paused').count(), 0)
+      await example.setViewportSize({ width: 390, height: 844 })
+      await example.screenshot({ path: 'release/screens/expedition-mobile.jpg', quality: 90 })
+      await example.emulateMedia({ reducedMotion: 'reduce' })
+    }
+    if (level === 500) {
+      await example.setViewportSize({ width: 1080, height: 720 })
+      await example.screenshot({ path: 'release/screens/expedition-finale.jpg', quality: 92 })
+    }
+    for (const [step, action] of path.entries()) {
+      await route(example, ...action)
+      if (step < path.length - 1) await onTurn(example, step + 2, max)
+    }
+    await example.waitForSelector('dialog[open]')
+    assert.equal(await example.textContent('dialog h2'), level === 500 ? 'Владыка морей' : 'Бухта ваша')
+    assert.equal(await example.locator(act('next')).count(), Number(level < 500))
+    await example.close()
+  }
+}
+
+async function checkRecovery() {
+  const profile = { ...fresh(), level: 500, stars: Array(499).fill(3), medals: [160, 499], credits: 220 }
+  const page = await open('web', {
+    viewport: { width: 320, height: 568 },
+    recovery: profile,
+    seed: { ...fresh(), level: 160, stars: Array(160).fill(2) },
+  })
+  await page.waitForSelector('dialog[open]')
+  assert.equal(await page.textContent('dialog h2'), 'Ожидаем синхронизацию')
+  assert.match(await page.textContent('#mission'), /Этап 500/)
+  assert.equal(await page.locator(act('reload')).count(), 1)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('dialog[open]').count(), 1)
+  const cache = await page.evaluate((key) => JSON.parse(localStorage.getItem(key + ':browser')), SAVE_KEY)
+  assert.deepEqual(cache, profile)
+  await page.close()
+}
+async function checkCompactExpedition() {
+  const page = await open('web', {
+    viewport: { width: 320, height: 320 },
+    seed: { ...fresh(), level: 244, stars: Array(243).fill(3) },
+  })
+  await page.evaluate(() => document.fonts.ready)
+  const overlaps = await page.evaluate(() => {
+    const text = [...document.querySelectorAll('.flag')].map((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getBoundingClientRect()
+    })
+    return [...document.querySelectorAll('.forecast:not([hidden])')].some((el) => {
+      const box = el.getBoundingClientRect()
+      return text.some(
+        (r) =>
+          Math.max(0, Math.min(box.right, r.right) - Math.max(box.left, r.left)) *
+            Math.max(0, Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top)) >
+          5
+      )
+    })
+  })
+  assert.equal(overlaps, false, 'Прогноз не закрывает цифру флота в квадратном окне')
+  await page.screenshot({ path: 'release/screens/expedition-square.jpg', quality: 90 })
+  await page.close()
+}
+
 try {
   await mkdir('release/screens', { recursive: true })
   await checkSafeArea()
   await checkMapControls()
   await checkCounterattack()
+  await checkExpedition()
+  await checkCompactExpedition()
+  await checkRecovery()
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
 

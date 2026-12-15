@@ -1,6 +1,6 @@
 {
   "name": "guild-isles",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Острова гильдий",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3002",

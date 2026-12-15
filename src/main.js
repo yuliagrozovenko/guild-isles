@@ -1,5 +1,8 @@
-import { chapter } from './campaign.js'
+import { chapter, LEGACY_LEVELS } from './campaign.js'
+import { expeditionTips } from './expedition.js'
+import { portArt, laneArt, portPulse } from './port-art.js'
 import './style.css'
+import './expedition.css'
 import { $, session } from './session.js'
 import {
   chapters,
@@ -20,12 +23,17 @@ import {
   cargoRules,
   production,
   totals,
+  lane,
+  openLane,
+  course,
+  supply,
 } from './game.js'
 
 const options = {
   title: 'Острова гильдий',
   map: 'Карта экспедиций',
   chapters,
+  tips: [...Array(chapter(LEGACY_LEVELS) + 1), ...expeditionTips],
   next: 'К следующей бухте',
   final: 'Владыка морей',
   success: 'Бухта ваша',
@@ -36,28 +44,76 @@ const options = {
   skinLabel: 'Цвет вашей гильдии',
   skins: ['Бирюза', 'Сапфир', 'Аметист', 'Малахит', 'Флаг адмирала'],
   colors: ['#009893', '#266ada', '#974db4', '#238a42', '#c17b11'],
-  help: '<p>Золотая звезда отмечает особый порт. Его бонус действует у текущего владельца. Победите, удерживая особый порт, и получите печать и 20 монет. Награду можно взять один раз на каждом этапе.</p><p>Займите большинство портов или вытесните соперника. Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны.</p><p>Выберите свой порт, затем соседний по пунктиру. Можно нажать прямо на метку нужного порта. Повторный выбор исходного порта отменяет выделение. На клавиатуре переходите между кнопками клавишей Tab, для выбора используйте Enter или пробел. В режиме «Весь флот» в порту останется один корабль. Можно отправить половину флота. Свой порт получит подкрепление, в чужом силы вычитаются. Для захвата нужно численное преимущество.</p><p>Значок над соседним портом показывает результат сразу после прибытия, до ответа соперника. ✓ — захват, ↑ — подкрепление: число показывает, сколько кораблей останется в порту. ✕ — сколько кораблей не хватает для захвата. Метка ! означает, что сразу после вашего прибытия соперник заберёт этот порт. Число рядом с ! — ваш флот до ответа. Красный пунктир показывает, откуда придёт соперник. Нажмите «Весь флот», чтобы сравнить с отправкой половины.</p><p>После ответного хода каждый ваш порт строит указанное число кораблей. Обычная верфь стоит 4 корабля и даёт ещё один за ход. При пропуске соперник ходит как обычно.</p><p>После 22 ходов решает число портов, затем размер флота. При равенстве побеждает соперник. Бонусные звёзды дают за победу за 8 ходов и сохранение крепости.</p>',
+  help: [
+    'Золотая звезда отмечает особый порт. Его бонус действует у владельца. Победите, удерживая его, и получите печать и 20 монет. Награда выдаётся один раз на каждом этапе.',
+    'Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны. Выберите свой порт, затем соседний по пунктиру. Повторный выбор исходного порта снимает выделение. Tab перемещает фокус, Enter или пробел выбирают порт. При отправке всего флота дома останется один корабль. Можно отправить половину.',
+    'Прогноз до ответа соперника: ✓ — захват, ↑ — подкрепление, ✕ — не хватает кораблей, ! — порт будет отбит. Красный пунктир идёт от флота соперника.',
+    'На новых картах рифы отнимают два корабля (хотя бы один доплывёт). По стрелке течения прибавляются два. Мели открыты на нечётных ходах. Стена поглощает два попадания, пока есть гарнизон.',
+    'На карте с маяками нужно держать два или три сигнала (◆ и ★). При штурме нужно взять чужую крепость. Для снабжения соедините крепость со всеми отмеченными портами цепью своих портов, выделенной бирюзой. Мели цепь не прерывают. На этих картах цель нужно выполнить до конца последнего хода.',
+    'После ответа соперника порты строят корабли. Обычная верфь стоит четыре и даёт ещё один за ход. В обычной битве к концу срока решает число портов, затем размер флота. Бонусные звёзды дают за быструю победу и сохранение крепости.',
+  ]
+    .map((text) => `<p>${text}</p>`)
+    .join(''),
 }
 const app = await session(options)
 let s, selected, half, busy, animation
 const sea = $('sea')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const flourishes = new Set()
+const routeNames = {
+  reef: 'Рифы · −2 корабля в пути',
+  current: 'Течение · +2 по стрелке',
+  shoal: 'Мели открыты на нечётных ходах',
+}
+const task = (s) =>
+  s.mode === 'beacons'
+    ? 'Зажгите ' + s.signals + ' маяка'
+    : s.mode === 'fort'
+      ? 'Займите чужой форт'
+      : s.mode === 'supply'
+        ? 'Свяжите крепость с ' + (s.marks.length ? '★ и ◆' : '★')
+        : 'Займите ' + s.goal + ' из ' + s.ports.length
+function decorate(id, kind) {
+  if (reducedMotion.matches) return
+  for (const effect of portPulse($('i' + id), kind)) {
+    flourishes.add(effect)
+    if (!app.active) effect.pause()
+    effect.finished.then(
+      () => flourishes.delete(effect),
+      () => flourishes.delete(effect)
+    )
+  }
+}
 function load(level, save) {
   animation?.cancel()
+  for (const effect of flourishes) effect.cancel()
   $('ship').hidden = true
   s = archipelago(level, save)
   half = busy = false
   selected = s.turn === 1 ? 0 : undefined
   $('bay').textContent = chapters[chapter(level)]
-  $('mission').textContent = `Этап ${level} · Займите ${s.goal} из ${s.ports.length}`
+  $('mission').textContent = `Этап ${level} · ${task(s)}`
+  $('turn').title = 'Звезда за скорость: победа не позже хода ' + (s.starTurns || 8)
   sea.dataset.climate = String(chapter(level) % 4)
+  sea.classList.toggle('charted', level > LEGACY_LEVELS)
   $('land').innerHTML = s.ports
     .map(
       (p) =>
-        `<button class="island" id="i${p.id}" data-id="${p.id}"><i style="background-position:${(p.kind % 2) * 100}% ${p.kind >= 2 ? 100 : 0}%"></i><b class="flag"></b><span class="rate"></span><span class="forecast" aria-hidden="true" hidden></span>${p.id === s.charter ? '<span class="charter-mark" aria-hidden="true">★</span>' : ''}</button>`
+        `<button class="island" id="i${p.id}" data-id="${p.id}"><i style="background-position:${(p.kind % 2) * 100}% ${p.kind >= 2 ? 100 : 0}%"></i>${portArt(p)}<b class="flag"></b><span class="rate"></span><span class="forecast" aria-hidden="true" hidden></span>${
+          p.id === s.charter
+            ? '<span class="charter-mark" aria-hidden="true">★</span>'
+            : s.marks?.includes(p.id)
+              ? '<span class="charter-mark signal" aria-hidden="true">◆</span>'
+              : ''
+        }</button>`
     )
     .join('')
-  $('routes').innerHTML = s.links.map(([a, b]) => `<line id="l${a}-${b}"/>`).join('')
+  $('routes').innerHTML =
+    s.links.map(([a, b]) => `<line id="l${a}-${b}"/>`).join('') +
+    s.links
+      .filter(([a, b]) => lane(s, a, b))
+      .map(([a, b]) => laneArt(a + '-' + b, lane(s, a, b).kind))
+      .join('')
   layout()
   refresh()
 }
@@ -67,7 +123,8 @@ function layout() {
     h = sea.clientHeight,
     vertical = h > w
   const [long, short] = vertical ? [h, w] : [w, h]
-  const size = Math.max(42, Math.min(long * 0.19, short * (s.ports.length >= 9 ? 0.258 : 0.305), 220))
+  const scale = s.columns === 6 ? 0.146 : 0.19
+  const size = Math.max(42, Math.min(long * scale, short * (s.ports.length >= 9 ? 0.258 : 0.305), 220))
   sea.style.setProperty('--size', size + 'px')
   for (const p of s.ports) {
     const u = size * 0.55 + p.x * (long - size * 1.1),
@@ -84,6 +141,17 @@ function layout() {
       l.setAttribute(k + '1', s.ports[a].pos[k])
       l.setAttribute(k + '2', s.ports[b].pos[k])
     }
+    const mark = $('mark-' + a + '-' + b)
+    if (mark) {
+      const { x, y } = s.ports[a].pos
+      const end = s.ports[b].pos
+      const route = lane(s, a, b)
+      const angle =
+        route.kind === 'current'
+          ? (Math.atan2(end.y - y, end.x - x) * 180) / Math.PI + (route.from === a ? 0 : 180)
+          : 0
+      mark.setAttribute('transform', `translate(${(x + end.x) / 2} ${(y + end.y) / 2}) rotate(${angle})`)
+    }
   }
 }
 const forecasts = {
@@ -99,6 +167,7 @@ function refresh() {
   $('turn').textContent = Math.min(s.max, s.turn) + '/' + s.max
   const port = s.ports[selected]
   const counters = new Map()
+  const chain = s.mode === 'supply' ? supply(s, 1) : null
   for (const p of s.ports) {
     const el = $('i' + p.id)
     const preview = !busy && previewRoute(s, selected, p.id, half)
@@ -106,20 +175,32 @@ function refresh() {
     let outcome = ''
     badge.hidden = !preview
     if (preview) {
-      const [symbol, description] = forecasts[preview.kind]
-      outcome = description + preview.count
-      if (preview.counter) {
-        counters.set(p.id, preview.counter.from)
-        outcome += '. Соперник заберёт порт в ответ. У него останется ' + preview.counter.count
+      if (preview.kind === 'closed') {
+        outcome = 'Мель закрыта. Откроется после этого хода'
+        badge.dataset.kind = 'closed'
+        badge.textContent = '≈'
+      } else {
+        const [symbol, description] = forecasts[preview.kind]
+        outcome = description + preview.count
+        if (preview.counter) {
+          counters.set(p.id, preview.counter.from)
+          outcome += '. Соперник заберёт порт в ответ. У него останется ' + preview.counter.count
+        }
+        badge.dataset.kind = preview.counter ? 'counter' : preview.kind
+        badge.textContent = (preview.counter ? '!' : symbol) + ' ' + preview.count
+        const route = lane(s, selected, p.id)
+        if (route) outcome += '. ' + routeNames[route.kind]
       }
-      badge.dataset.kind = preview.counter ? 'counter' : preview.kind
-      badge.textContent = (preview.counter ? '!' : symbol) + ' ' + preview.count
       el.title = names[p.kind] + ' · ' + outcome
     } else {
       el.removeAttribute('title')
     }
-    el.className = 'island is' + p.owner + (selected === p.id ? ' selected' : preview ? ' available' : '')
-    if (p.owner === 1 && !preview) el.setAttribute('aria-pressed', !busy && selected === p.id)
+    el.className =
+      'island is' +
+      p.owner +
+      (selected === p.id ? ' selected' : preview && preview.kind !== 'closed' ? ' available' : '')
+    if (p.owner === 1 && (!preview || preview.kind === 'closed'))
+      el.setAttribute('aria-pressed', !busy && selected === p.id)
     else el.removeAttribute('aria-pressed')
     el.classList.toggle('yard', p.built)
     el.querySelector('b').textContent = p.fleet
@@ -127,6 +208,7 @@ function refresh() {
     el.setAttribute(
       'aria-label',
       (p.id === s.charter ? cargoNames[s.cargo] + '. ' : '') +
+        (s.marks?.includes(p.id) ? (s.mode === 'supply' ? 'Порт снабжения. ' : 'Сигнальный маяк. ') : '') +
         names[p.kind] +
         ', ' +
         ['нейтральный', 'ваш', 'соперника'][p.owner] +
@@ -134,14 +216,27 @@ function refresh() {
         p.fleet +
         ', прирост ' +
         production(s, p) +
+        (p.wall ? '. Стена · поглощает два попадания, пока есть гарнизон' : '') +
+        (chain?.has(p.id) ? '. В цепи снабжения' : '') +
         (outcome ? '. ' + outcome : '')
     )
   }
   for (const [a, b] of s.links) {
     const line = $('l' + a + '-' + b)
-    line.classList.toggle('available', !!(!busy && port && crew(port) && (a === selected || b === selected)))
+    const route = lane(s, a, b)
+    const open = openLane(s, route)
+    line.classList.toggle(
+      'available',
+      !!(!busy && open && port && crew(port) && (a === selected || b === selected))
+    )
     line.classList.toggle('counter', counters.get(a) === b || counters.get(b) === a)
     line.classList.toggle('reverse', counters.get(a) === b)
+    line.classList.toggle('closed', !open)
+    line.classList.toggle('supply', !!(chain?.has(a) && chain?.has(b)))
+    if (route) {
+      line.dataset.lane = route.kind
+      $('mark-' + a + '-' + b).classList.toggle('closed', !open)
+    }
   }
   $('half').textContent = half ? 'Половина' : 'Весь флот'
   $('half').disabled = busy || !port || crew(port) < 2
@@ -149,9 +244,26 @@ function refresh() {
   $('build').textContent = 'Верфь −' + cost
   $('build').disabled = busy || !port || port.built || port.fleet <= cost
   $('wait').disabled = busy
-  $('rule').textContent = s.rule ? rules[s.rule] + ' · ' + effects[s.rule] : ''
-  $('rule').textContent =
-    '★ ' + cargoNames[s.cargo] + ' · ' + cargoRules[s.cargo] + (s.rule ? '  /  ' + $('rule').textContent : '')
+  const weather = s.rule ? (s.mode ? rules[s.rule] : rules[s.rule] + ' · ' + effects[s.rule]) : ''
+  const terrain = [...new Set(Object.values(s.lanes || {}).map((route) => route.kind))]
+  const seaState = terrain.map((kind) =>
+    kind === 'shoal'
+      ? '≈ Мели ' + (s.turn % 2 === 1 ? 'открыты' : 'закрыты')
+      : kind === 'reef'
+        ? '△ Рифы'
+        : '→ Течение'
+  )
+  if (s.ports.some((p) => p.wall)) seaState.push('Стены +2')
+  $('rule').textContent = [
+    '★ ' + cargoNames[s.cargo] + ' · ' + cargoRules[s.cargo],
+    ...(s.mode === 'beacons'
+      ? ['Сигналы ' + s.marks.filter((id) => s.ports[id].owner === 1).length + '/' + s.signals]
+      : []),
+    ...seaState,
+    weather,
+  ]
+    .filter(Boolean)
+    .join('  /  ')
   const hint = counters.size ? 'Порты с ! заберёт соперник' : 'Выберите порт по пунктиру'
   const msg =
     port && crew(port)
@@ -199,11 +311,12 @@ function end() {
   const won = winner(s)
   if (!won) return false
   const turns = Math.min(s.max, s.turn)
-  const score = won === 1 ? 1 + Number(turns <= 8) + Number(s.ports[0].owner === 1) : 0
+  const score = won === 1 ? 1 + Number(turns <= (s.starTurns || 8)) + Number(s.ports[0].owner === 1) : 0
   const seal = s.ports[s.charter].owner === 1
   app.finish(
     score,
     `Порты ${totals(s, 1).count} — ${totals(s, 2).count} · Ходов ${turns}` +
+      (s.mode && won === 1 ? ' · Скорость: до ' + s.starTurns : '') +
       (seal ? ' · ★ Порт удержан' : ''),
     seal
   )
@@ -218,28 +331,27 @@ async function turn(a) {
       const action = o === 1 ? a : choose(s)
       await cross(o, action)
       if (current !== s) return
+      const before = action && s.ports[action.to]?.owner
       if (!move(s, o, action)) break
-      if (action && !reducedMotion.matches) {
-        const el = $('i' + (action.to ?? action.from))
-        el.querySelector('i').animate([{ scale: 1 }, { scale: 1.16 }, { scale: 1 }], { duration: 420 })
-        el.querySelector('b').animate(
-          [
-            { translate: '0 -14px', opacity: 0.25 },
-            { translate: '0 0', opacity: 1 },
-          ],
-          { duration: 360 }
-        )
-      }
       selected = undefined
       refresh()
+      if (action) {
+        const after = s.ports[action.to]?.owner
+        decorate(
+          action.to ?? action.from,
+          action.build ? 'build' : before === o ? 'aid' : after === o ? 'capture' : 'blocked'
+        )
+      }
       if (end()) return
     }
+    const amount = s.ports.map((p) => p.fleet)
     tide(s)
     if (end()) return
     half = busy = false
     app.data.run = snapshot(s)
     app.save()
     refresh()
+    for (const p of s.ports) if (p.fleet > amount[p.id]) decorate(p.id, 'tide')
   } catch (err) {
     if (err.name !== 'AbortError') throw err
   }
@@ -255,7 +367,8 @@ $('land').onclick = (e) => {
     refresh()
     return
   }
-  if (port?.adj.includes(p.id) && crew(port)) {
+  const trip = port && course(s, port.id, p.id, half)
+  if (trip && !trip.closed) {
     turn({ from: selected, to: p.id, half })
   } else if (p.owner === 1) {
     selected = p.id
@@ -264,7 +377,9 @@ $('land').onclick = (e) => {
     app.beep(67)
   } else
     $('status').textContent = port
-      ? 'Нужен прямой маршрут и хотя бы два корабля'
+      ? trip?.closed
+        ? 'Мель закрыта. Откроется после этого хода'
+        : 'Нужен прямой маршрут и хотя бы два корабля'
       : 'Сначала выберите свой порт'
 }
 $('half').onclick = () => {
@@ -278,7 +393,20 @@ app.attach({
   load,
   refresh,
   focus(on) {
-    if (on && animation?.playState === 'paused') animation.play()
+    sea.classList.toggle('paused', !on)
+    if (on && animation?.playState === 'paused') {
+      if (reducedMotion.matches) animation.finish()
+      else animation.play()
+    }
     if (!on && animation?.playState === 'running') animation.pause()
+    for (const effect of flourishes) {
+      if (on && effect.playState === 'paused') effect.play()
+      if (!on && effect.playState === 'running') effect.pause()
+    }
   },
+})
+reducedMotion.addEventListener('change', () => {
+  if (!reducedMotion.matches) return
+  for (const effect of flourishes) effect.cancel()
+  if (app.active && animation?.playState === 'running') animation.finish()
 })

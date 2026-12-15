@@ -1,6 +1,19 @@
 export const CHAPTER = 16
-export const LEVELS = 160
-export const chapter = (level) => Math.floor((level - 1) / CHAPTER)
+export const LEGACY_LEVELS = 160
+export const EXPEDITION_SIZE = 20
+export const EXPEDITION_CHAPTERS = 17
+export const LEVELS = LEGACY_LEVELS + EXPEDITION_SIZE * EXPEDITION_CHAPTERS
+const legacyChapters = LEGACY_LEVELS / CHAPTER
+export const chapter = (level) =>
+  level <= LEGACY_LEVELS
+    ? Math.floor((level - 1) / CHAPTER)
+    : legacyChapters + Math.floor((level - LEGACY_LEVELS - 1) / EXPEDITION_SIZE)
+export const chapterRange = (index) => {
+  const old = index < legacyChapters
+  const count = old ? CHAPTER : EXPEDITION_SIZE
+  const first = old ? index * CHAPTER + 1 : LEGACY_LEVELS + (index - legacyChapters) * count + 1
+  return { first, count }
+}
 export function fresh() {
   return { v: 1, updated: 0, stars: [], level: 1, credits: 0, skin: 0, owned: [0], sound: true, run: null }
 }

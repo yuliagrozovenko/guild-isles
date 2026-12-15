@@ -32,13 +32,16 @@
         <div class="side rival"><b id="theirs"></b> <span>Соперник</span></div>
       </header>
       <section id="sea">
-        <svg id="routes" width="100%" height="100%"></svg>
+        <svg id="routes" width="100%" height="100%" aria-hidden="true"></svg>
         <div id="land"></div>
-        <div id="ship" hidden>
-          <svg viewBox="0 0 48 48">
-            <path d="M24 5L8 30h16zm4 5v20h13z" fill="#fffde1" />
-            <path d="M4 35h40l-8 9H12z" fill="#8b4627" />
-            <path d="M23 3v10l-13-5z" fill="currentColor" />
+        <div id="ship" hidden aria-hidden="true">
+          <svg viewBox="0 0 58 48">
+            <path d="M24 6v31m16-24v23" stroke="#624739" stroke-width="1.7" />
+            <path d="M22 11Q10 19 8 31q8-2 14 2zm4 0q11 9 10 20-6-2-10 2zm16 6q8 6 8 15-5-3-8-1z" fill="#f3dc9f" stroke="#734526" stroke-width=".6" />
+            <path d="M22 11q-3 10-13 19 9-2 13 1zm4 0q3 10 8 19-4-2-8 1z" fill="#fff8d6" />
+            <path d="M4 35q21 4 50-2l-8 10-31 2z" fill="#89462e" stroke="#50281d" />
+            <path d="M8 37q21 2 43-2m-39 6 35-2" stroke="#e8aa58" stroke-width="1.2" fill="none" />
+            <path d="M24 5Q15 1 9 5l4 2-4 3q7-4 15-1z" fill="currentColor" />
           </svg>
         </div>
       </section>

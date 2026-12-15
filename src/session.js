@@ -1,6 +1,6 @@
 import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
-import { contract, win, LEVELS, CHAPTER, chapter } from './campaign.js'
+import { contract, win, LEGACY_LEVELS, LEVELS, chapterRange, chapter } from './campaign.js'
 export const $ = (id) => document.getElementById(id)
 export function button(id, text, cls = '') {
   return `<button data-act="${id}" class="${cls}">${text}</button>`
@@ -42,7 +42,8 @@ export async function session(options) {
       game = value
       load(true)
       sdk.ready()
-      if (sdk.web && location.hash === '#store') shop(menu, 'Проверьте статус покупки')
+      if (!sdk.recoveryPending && sdk.web && location.hash === '#store')
+        shop(menu, 'Проверьте статус покупки')
       sync()
     },
   }
@@ -53,7 +54,7 @@ export async function session(options) {
     modal.inert = locked
     if (locked || !api.data.sound || modal.open) audio?.suspend().catch(() => {})
     else if (audio?.state === 'suspended') audio.resume().catch(() => {})
-    const running = !locked && !modal.open && !finished && started
+    const running = !locked && !modal.open && !finished && started && !sdk.recoveryPending
     if (active === running) return
     active = running
     game.focus?.(running)
@@ -98,6 +99,14 @@ export async function session(options) {
     sync()
     game.load(api.data.level, restore ? api.data.run : null)
     if (!restore) api.save(true)
+    if (sdk.recoveryPending) {
+      show(
+        'Ожидаем синхронизацию',
+        '<p>Облачная копия пока не подтверждает ваш прогресс. Партия и награды остались на этом устройстве. Игра не будет перезаписывать сохранение или проводить покупки до проверки.</p>' +
+          button('reload', 'Проверить ещё раз', 'primary'),
+        { reload: () => location.reload() }
+      )
+    }
     sync()
   }
   function show(title, content, handlers, back) {
@@ -148,7 +157,9 @@ export async function session(options) {
         medals +
           (extra ? '<p class="badge-win">◆ Задание выполнено · +20</p>' : '') +
           `<p>${summary}${earned ? ' · +' + earned + ' ' + options.coin : ''}</p>` +
-          (stars && !complete ? button('next', options.next, 'primary') : '') +
+          (stars && !complete
+            ? button('next', s.level === LEGACY_LEVELS ? 'К новым экспедициям' : options.next, 'primary')
+            : '') +
           button('again', 'Ещё раз', stars ? '' : 'primary') +
           button('levels', options.map) +
           button('shop', options.shop),
@@ -159,14 +170,17 @@ export async function session(options) {
   }
   function stages(page = chapter(api.data.level), back = menu) {
     const pages = options.chapters.length
+    const frontier = Math.min(LEVELS, api.data.stars.length + 1)
+    const { first, count } = chapterRange(page)
     const handlers = {
       prev: () => stages((page + pages - 1) % pages, back),
       next: () => stages((page + 1) % pages, back),
+      frontier: () => stages(chapter(frontier), back),
       back,
     }
-    const levels = Array.from({ length: CHAPTER }, (_, i) => {
-      const level = page * CHAPTER + i + 1
-      if (level > api.data.stars.length + 1) return `<button disabled>${level}</button>`
+    const levels = Array.from({ length: count }, (_, i) => {
+      const level = first + i
+      if (level > frontier) return `<button disabled>${level}</button>`
       handlers[level] = () => {
         if (level === api.data.level && !finished) {
           resume()
@@ -195,11 +209,16 @@ export async function session(options) {
     }).join('')
     show(
       options.map,
-      `<div class="pages">${button('prev', '‹')}<b>${options.chapters[page]}</b>${button('next', '›')}</div><div class="levels">${levels}</div><p>◆ Печати гильдии · ${api.data.medals?.length || 0} / 160</p>` +
+      `<div class="pages">${button('prev', '‹')}<b><small>Глава ${page + 1} / ${pages}</small>${options.chapters[page]}</b>${button('next', '›')}</div>` +
+        (options.tips?.[page] ? `<p class="voyage-tip">${options.tips[page]}</p>` : '') +
+        `<div class="levels">${levels}</div><p>◆ Печати гильдии · ${api.data.medals?.length || 0} / ${LEVELS}</p>` +
+        (page !== chapter(frontier) ? button('frontier', 'К последнему открытому этапу · ' + frontier) : '') +
         button('back', 'Назад'),
       handlers,
       back
     )
+    modal.querySelector('[data-act=prev]').setAttribute('aria-label', 'Предыдущая глава')
+    modal.querySelector('[data-act=next]').setAttribute('aria-label', 'Следующая глава')
   }
   async function outside(work, after) {
     if (pending) return
@@ -342,7 +361,11 @@ export async function session(options) {
       },
       resume
     )
-    $('who').textContent = sdk.conflict ? 'Профиль обновлён на другом устройстве. Перезапустите игру.' : who
+    $('who').textContent = sdk.saveBlocked
+      ? 'Хранилище новой версии не читается. Игра не перезапишет ваш прогресс.'
+      : sdk.conflict
+        ? 'Профиль обновлён на другом устройстве. Перезапустите игру.'
+        : who
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && active && !options.immediate) menu()

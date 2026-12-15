@@ -1,0 +1,231 @@
+/* Детали берегов не меняют область нажатия и не закрывают подписи. */
+.port-art,
+.wake-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.port-art {
+  overflow: visible;
+  transition: transform 0.18s;
+}
+.island:hover .port-art {
+  transform: translateY(-3%);
+}
+.island.selected .port-art {
+  transform: translateY(-4%);
+}
+.beacon-ray {
+  fill: #ffe2a1;
+  opacity: 0.32;
+  transform-origin: 50px 21px;
+  animation: beacon-sweep 4s ease-in-out infinite alternate;
+}
+.beacon-fire {
+  fill: #fff3b5;
+  filter: drop-shadow(0 0 2px #ffd454);
+}
+.quay {
+  fill: none;
+  stroke: #f7d791;
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.tender {
+  transform-origin: 78px 80px;
+  animation: harbor-rock 2.4s ease-in-out infinite alternate;
+}
+.grain {
+  transform-origin: 30px 67px;
+  animation: barley-breeze 2s ease-in-out infinite alternate;
+}
+.pennant {
+  fill: #b9935a;
+  transform-origin: 52px 7px;
+  stroke: #765338;
+  stroke-width: 0.75;
+  animation: pennant-flap 0.9s ease-in-out infinite alternate;
+}
+.is1 .pennant {
+  fill: var(--us);
+}
+.is2 .pennant {
+  fill: var(--red);
+}
+.seawall {
+  fill: #ac9a7e;
+  stroke: #5a4839;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.wake-ring {
+  inset: auto 8% 12%;
+  width: 84%;
+  height: 42%;
+  border: 2px solid #fff4bd;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 16px #fcffd660,
+    0 0 9px #fcffd660;
+  opacity: 0;
+}
+#sea.paused *,
+#sea.paused *::before,
+#sea.paused *::after {
+  animation-play-state: paused;
+}
+#sea.charted::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 28%;
+  background: repeating-radial-gradient(ellipse at 38% 42%, transparent 0 27px, #d9ffef26 28px 29px);
+  mask-image: radial-gradient(ellipse at center, #000 8%, transparent 70%);
+  pointer-events: none;
+  opacity: 0.6;
+}
+#sea.charted[data-climate='1']::before {
+  background-color: #1b7e6860;
+}
+#sea.charted[data-climate='2']::before {
+  background-color: #0497b480;
+}
+#sea.charted[data-climate='3']::before {
+  background-color: #6b459d92;
+}
+.forecast[data-kind='closed'] {
+  color: #fff7db;
+  background: #425461;
+}
+.charter-mark.signal {
+  background: #275b81;
+  color: #d3f0ff;
+  animation: signal-flash 1.8s ease-in-out infinite alternate;
+}
+.is1 .charter-mark.signal {
+  background: #01695d;
+}
+.is2 .charter-mark.signal {
+  background: #a63c30;
+}
+.lane-mark {
+  color: #fff5d5;
+  pointer-events: none;
+}
+.lane-mark circle {
+  fill: #044858;
+  stroke: currentColor;
+  stroke-width: 1px;
+}
+.lane-mark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lane-mark.reef {
+  color: #ffd18a;
+}
+.lane-mark.current {
+  color: #c8fff1;
+}
+.lane-mark.closed {
+  color: #ffd0a2;
+}
+.lane-mark.closed circle {
+  fill: #723b34;
+}
+#routes line[data-lane='reef']:not(.available, .counter, .supply) {
+  stroke: #ffd18a;
+  stroke-dasharray: 2 6;
+}
+#routes line[data-lane='current']:not(.available, .counter, .supply) {
+  stroke: #9af4e1;
+}
+#routes line.closed:not(.counter, .supply) {
+  stroke: #edac89;
+  stroke-dasharray: 1 8;
+  opacity: 0.58;
+}
+#routes line.supply:not(.available, .counter) {
+  stroke: #a6fff0;
+  opacity: 0.9;
+  stroke-dasharray: none;
+}
+#ship {
+  width: clamp(29px, var(--size, 45px), 56px);
+}
+#ship svg {
+  display: block;
+  overflow: visible;
+  transform-origin: 50% 70%;
+  animation: vessel-rock 0.28s ease-in-out infinite alternate;
+}
+.pages small {
+  display: block;
+  font-size: 0.75em;
+  color: #764e34;
+}
+dialog .voyage-tip {
+  font-size: 14px;
+  margin: 8px 0;
+}
+dialog:has(.voyage-tip) .levels {
+  gap: 5px;
+  margin: 8px 0;
+}
+dialog:has(.voyage-tip) .levels button {
+  min-height: 44px;
+}
+@keyframes beacon-sweep {
+  to {
+    rotate: 15deg;
+    opacity: 0.68;
+  }
+}
+@keyframes harbor-rock {
+  to {
+    rotate: 10deg;
+    translate: 1px -1px;
+  }
+}
+@keyframes barley-breeze {
+  to {
+    rotate: 7deg;
+  }
+}
+@keyframes pennant-flap {
+  to {
+    scale: 0.78 1;
+  }
+}
+@keyframes vessel-rock {
+  to {
+    rotate: 7deg;
+  }
+}
+@keyframes signal-flash {
+  to {
+    box-shadow: 0 0 11px #d3f9ff;
+  }
+}
+
+@media (max-width: 400px) and (max-height: 430px) {
+  /* В короткой карте прогноз соседнего ряда не должен закрывать цифры флота. */
+  #sea.charted .flag {
+    font-size: 12px;
+    min-width: 26px;
+    padding: 0 3px;
+  }
+  #sea.charted .rate {
+    font-size: 10px;
+    padding: 2px 3px 2px 8px;
+  }
+  #sea.charted .island:not(#i0) .forecast,
+  #sea.charted .charter-mark {
+    top: clamp(4px, 100% - 45px, 10px);
+  }
+}

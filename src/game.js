@@ -1,4 +1,5 @@
-import { LEVELS, random } from './campaign.js'
+import { LEGACY_LEVELS, LEVELS, random } from './campaign.js'
+import { expedition, expeditionChapters, laneKey } from './expedition.js'
 export const chapters = [
   'Жемчужный залив',
   'Киты на рассвете',
@@ -10,6 +11,7 @@ export const chapters = [
   'Южный ветер',
   'Облачные скалы',
   'Корона моря',
+  ...expeditionChapters,
 ]
 export const names = ['Маяк', 'Гавань', 'Мельница', 'Крепость']
 export const rules = ['Спокойное море', 'Попутный ветер', 'Богатый урожай', 'Туман', 'Прилив']
@@ -21,8 +23,16 @@ export const effects = [
   'Каждый четвёртый ход порты строят вдвое больше',
 ]
 export function archipelago(level, save = null) {
+  const s = level <= LEGACY_LEVELS ? classic(level) : expedition(level)
+  if (valid(s, save)) {
+    s.turn = save.turn
+    for (const p of s.ports) [p.owner, p.fleet, p.built] = save.ports[p.id]
+  }
+  return s
+}
+function classic(level) {
   const rng = random(level + 8291),
-    rank = (level - 1) / (LEVELS - 1)
+    rank = (level - 1) / (LEGACY_LEVELS - 1)
   const lanes = level < 5 ? 2 : ((level + 1) % 3) + 1
   const sides = level > 32 && level % 3 !== 0 ? 3 : 2
   const columns = [1, sides, level === 1 ? 1 : lanes, sides, 1]
@@ -69,7 +79,7 @@ export function archipelago(level, save = null) {
     ports[a].adj.push(b)
     ports[b].adj.push(a)
   }
-  const s = {
+  return {
     level,
     ports,
     links,
@@ -84,14 +94,17 @@ export function archipelago(level, save = null) {
     cargo: level < 8 ? 0 : level % 3,
     rank,
   }
-  if (valid(s, save)) {
-    s.turn = save.turn
-    for (const p of ports) [p.owner, p.fleet, p.built] = save.ports[p.id]
-  }
-  return s
 }
 export function snapshot(s) {
   return { level: s.level, turn: s.turn, ports: s.ports.map((p) => [p.owner, p.fleet, p.built]) }
+}
+export function validCheckpoint(level, save) {
+  return (
+    Number.isInteger(level) &&
+    level >= 1 &&
+    level <= LEVELS &&
+    valid(level <= LEGACY_LEVELS ? classic(level) : expedition(level), save)
+  )
 }
 function valid(s, save) {
   if (
@@ -115,10 +128,11 @@ function valid(s, save) {
     )
   )
     return false
-  return [1, 2].every((o) => {
-    const n = save.ports.filter(([owner]) => owner === o).length
-    return n > 0 && n < s.goal
+  const ports = s.ports.map((p, i) => {
+    const [owner, fleet, built] = save.ports[i]
+    return { ...p, owner, fleet, built }
   })
+  return !winner({ ...s, turn: save.turn, ports })
 }
 export const cargoNames = ['Корабельный лес', 'Мастерская', 'Почтовый маяк']
 export const cargoRules = [
@@ -138,19 +152,35 @@ export function production(s, p) {
 }
 export const wind = (s) => (s.rule === 1 && s.turn % 3 === 0 ? 2 : 0)
 export const crew = (p, half = false) => Math.max(0, half ? Math.floor(p.fleet / 2) : p.fleet - 1)
+export const lane = (s, a, b) => s.lanes?.[laneKey(a, b)]
+export const openLane = (s, route) => route?.kind !== 'shoal' || s.turn % 2 === 1
+export function course(s, from, to, half = false) {
+  const p = s.ports[from]
+  if (!p?.adj.includes(to)) return null
+  const send = crew(p, half)
+  if (!send) return null
+  const route = lane(s, from, to)
+  const bonus = route?.kind === 'current' && route.from === from ? 2 : route?.kind === 'reef' ? -2 : 0
+  return { send, power: Math.max(1, send + passage(s, p) + bonus), closed: !openLane(s, route) }
+}
+export const defense = (p) => p.fleet + (p.fleet > 0 ? p.wall || 0 : 0)
 export function arrival(owner, target, power) {
   if (target.owner === owner) return { owner, fleet: Math.min(99, target.fleet + power) }
-  if (power > target.fleet) return { owner, fleet: Math.min(99, power - target.fleet) }
-  return { owner: target.owner, fleet: target.fleet - power }
+  const guard = defense(target)
+  if (power > guard) return { owner, fleet: Math.min(99, power - guard) }
+  return { owner: target.owner, fleet: Math.min(target.fleet, guard - power) }
 }
 // Число на метке относится к прибытию. Ответ проверяем до прилива на копии:
 // одной лишь близости сильного флота недостаточно, он может пойти в другой порт.
 export function previewRoute(s, from, to, half = false) {
-  if (!s.ports[from]?.adj.includes(to)) return null
+  if (s.ports[from]?.owner !== 1) return null
+  const trip = course(s, from, to, half)
+  if (!trip) return null
+  if (trip.closed) return { kind: 'closed' }
   const trial = { ...s, ports: s.ports.map((p) => ({ ...p })) }
   if (!move(trial, 1, { from, to, half })) return null
   const target = trial.ports[to]
-  if (target.owner !== 1) return { kind: 'short', count: target.fleet + 1 }
+  if (target.owner !== 1) return { kind: 'short', count: defense(s.ports[to]) + 1 - trip.power }
   const preview = { kind: s.ports[to].owner === 1 ? 'aid' : 'capture', count: target.fleet }
   const reply = winner(trial) ? null : choose(trial)
   if (reply?.to === to && move(trial, 2, reply) && target.owner === 2)
@@ -168,10 +198,10 @@ export function move(s, owner, a) {
     p.built = true
     return true
   }
-  const send = crew(p, a.half)
-  if (!q || !send || !p.adj.includes(q.id)) return false
-  p.fleet -= send
-  Object.assign(q, arrival(owner, q, send + passage(s, p)))
+  const trip = q && course(s, a.from, a.to, a.half)
+  if (!trip || trip.closed) return false
+  p.fleet -= trip.send
+  Object.assign(q, arrival(owner, q, trip.power))
   return true
 }
 export function choose(s, o = 2) {
@@ -181,18 +211,21 @@ export function choose(s, o = 2) {
     if (p.owner !== o || p.fleet < 2) continue
     const nearby = p.adj.map((id) => s.ports[id])
     for (const t of nearby) {
-      const f = crew(p) + passage(s, p)
-      const canTake = f > t.fleet
+      const trip = course(s, p.id, t.id)
+      if (trip.closed) continue
+      const f = trip.power
+      const canTake = f > defense(t)
       const ahead = o === 1 ? t.x > p.x : t.x < p.x
       if (t.owner === o) {
         if (ahead && t.adj.some((i) => s.ports[i].owner !== o))
           choices.push({ from: p.id, to: t.id, score: 1 + f * 0.08 })
       } else if (canTake) {
         const value = t.owner ? 9 : 5
+        const decisive = s.mode ? objectiveValue(s, o, t) : 0
         choices.push({
           from: p.id,
           to: t.id,
-          score: value + production(s, t) - t.fleet * 0.32 + (ahead ? 0.25 : 0),
+          score: value + production(s, t) - defense(t) * 0.32 + (ahead ? 0.25 : 0) + decisive,
         })
       }
     }
@@ -203,12 +236,45 @@ export function totals(s, o) {
   const mine = s.ports.filter((p) => p.owner === o)
   return { count: mine.length, fleet: mine.reduce((n, p) => p.fleet + n, 0) }
 }
+const ownFort = (s, owner) => (owner === 1 ? 0 : s.ports.length - 1)
+export function supply(s, owner, extra) {
+  const first = ownFort(s, owner)
+  const visited = new Set(s.ports[first].owner === owner || first === extra ? [first] : [])
+  // Достаточно контролировать порты на пути. Цепь снабжения не прерывается в отлив.
+  for (const id of visited)
+    for (const other of s.ports[id].adj)
+      if (s.ports[other].owner === owner || other === extra) visited.add(other)
+  return visited
+}
+export function objective(s, owner) {
+  if (s.mode === 'beacons') return s.marks.filter((id) => s.ports[id].owner === owner).length >= s.signals
+  if (s.mode === 'fort') return s.ports[ownFort(s, 3 - owner)].owner === owner
+  if (s.mode === 'supply') {
+    const chain = supply(s, owner)
+    return chain.has(s.charter) && s.marks.every((id) => chain.has(id))
+  }
+  return totals(s, owner).count >= s.goal
+}
+function objectiveValue(s, owner, t) {
+  if (s.mode === 'ports') return totals(s, owner).count === s.goal - 1 ? 30 : 0
+  if (s.mode === 'beacons') {
+    if (!s.marks.includes(t.id)) return 0
+    return s.marks.filter((id) => s.ports[id].owner === owner).length >= s.signals - 1 ? 30 : 3
+  }
+  if (s.mode === 'fort') return t.id === ownFort(s, 3 - owner) ? 30 : t.wall ? 1 : 0
+  const chain = supply(s, owner, t.id)
+  if (chain.has(s.charter) && s.marks.every((id) => chain.has(id))) return 30
+  if (s.marks.includes(t.id)) return 4
+  const goal = s.ports[s.charter]
+  return t.id === goal.id ? 4 : Math.max(0, 3 - 4 * Math.abs(goal.x - t.x))
+}
 export function winner(s) {
   const a = totals(s, 1),
     b = totals(s, 2)
-  if (a.count >= s.goal || !b.count) return 1
-  if (b.count >= s.goal || !a.count) return 2
+  if (!b.count || objective(s, 1)) return 1
+  if (!a.count || objective(s, 2)) return 2
   if (s.turn <= s.max) return 0
+  if (s.mode && s.mode !== 'ports') return 2
   return a.count > b.count || (a.count === b.count && a.fleet > b.fleet) ? 1 : 2
 }
 export function tide(s) {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fresh, readSave, win, LEVELS } from '../src/campaign.js'
+import { fresh, readSave, win, LEVELS, LEGACY_LEVELS, chapterRange } from '../src/campaign.js'
 
 test('progress is sequential and rewards only improvements plus first milestone wins', () => {
   const s = fresh()
@@ -13,21 +13,34 @@ test('progress is sequential and rewards only improvements plus first milestone 
     assert.equal(win(s, 3), 10)
     assert.deepEqual(readSave(JSON.stringify(s)), s)
   }
-  assert.equal(s.credits, 5600)
-  assert.equal(readSave({ ...s, level: 161 }), null)
+  assert.equal(s.credits, 17480)
+  assert.equal(readSave({ ...s, level: 501 }), null)
 })
 
-import { CHAPTER, chapter } from '../src/campaign.js'
+import { chapter } from '../src/campaign.js'
 import { chapters } from '../src/game.js'
 test('boundaries match the map and stale cosmetic selection keeps progress', () => {
-  assert.equal(chapters.length * CHAPTER, LEVELS)
+  assert.equal(chapters.length, 27)
+  let first = 1
   for (let i = 0; i < chapters.length; i++) {
-    assert.equal(chapter(i * CHAPTER + 1), i)
-    assert.equal(chapter((i + 1) * CHAPTER), i)
+    const range = chapterRange(i)
+    assert.equal(range.first, first)
+    for (let level = first; level < first + range.count; level++) assert.equal(chapter(level), i)
+    first += range.count
   }
+  assert.equal(first, LEVELS + 1)
   const s = { ...fresh(), skin: 2, credits: 30 }
   assert.deepEqual(readSave(s), { ...s, skin: 0 })
   assert.equal(readSave({ ...s, skin: 4 }).skin, 4)
+})
+
+test('a completed 160-stage profile unlocks the expedition without rewriting legacy stars', () => {
+  const legacy = { ...fresh(), level: LEGACY_LEVELS, stars: Array(LEGACY_LEVELS).fill(3), medals: [160] }
+  const next = { ...legacy, level: LEGACY_LEVELS + 1 }
+  assert.deepEqual(readSave(JSON.stringify(legacy)), legacy)
+  assert.deepEqual(readSave(next), next)
+  assert.equal(readSave({ ...next, level: LEGACY_LEVELS + 2 }), null)
+  assert.deepEqual(chapterRange(chapter(next.level)), { first: 161, count: 20 })
 })
 
 test('additional goal pays once, including on a replay', async () => {
