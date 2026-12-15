@@ -1,8 +1,10 @@
 import { chapter, LEGACY_LEVELS } from './campaign.js'
 import { expeditionTips } from './expedition.js'
 import { portArt, laneArt, portPulse } from './port-art.js'
+import { routeCard } from './route-card.js'
 import './style.css'
 import './expedition.css'
+import './route-card.css'
 import { $, session } from './session.js'
 import {
   chapters,
@@ -13,6 +15,7 @@ import {
   snapshot,
   crew,
   previewRoute,
+  routeReport,
   move,
   choose,
   winner,
@@ -48,6 +51,7 @@ const options = {
     'Золотая звезда отмечает особый порт. Его бонус действует у владельца. Победите, удерживая его, и получите печать и 20 монет. Награда выдаётся один раз на каждом этапе.',
     'Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны. Выберите свой порт, затем соседний по пунктиру. Повторный выбор исходного порта снимает выделение. Tab перемещает фокус, Enter или пробел выбирают порт. При отправке всего флота дома останется один корабль. Можно отправить половину.',
     'Прогноз до ответа соперника: ✓ — захват, ↑ — подкрепление, ✕ — не хватает кораблей, ! — порт будет отбит. Красный пунктир идёт от флота соперника.',
+    'Чтобы сначала сравнить варианты, нажмите кнопку с глазом «Разведка» и выберите соседний порт. Можно также удержать порт и отпустить. Выберите размер флота в карточке. Ход начнётся только после «Отправить». Escape или «Отмена» вернут на карту.',
     'На новых картах рифы отнимают два корабля (хотя бы один доплывёт). По стрелке течения прибавляются два. Мели открыты на нечётных ходах. Стена поглощает два попадания, пока есть гарнизон.',
     'На карте с маяками нужно держать два или три сигнала (◆ и ★). При штурме нужно взять чужую крепость. Для снабжения соедините крепость со всеми отмеченными портами цепью своих портов, выделенной бирюзой. Мели цепь не прерывают. На этих картах цель нужно выполнить до конца последнего хода.',
     'После ответа соперника порты строят корабли. Обычная верфь стоит четыре и даёт ещё один за ход. В обычной битве к концу срока решает число портов, затем размер флота. Бонусные звёзды дают за быструю победу и сохранение крепости.',
@@ -56,8 +60,9 @@ const options = {
     .join(''),
 }
 const app = await session(options)
-let s, selected, half, busy, animation
+let s, selected, half, busy, animation, inspecting, press, release
 const sea = $('sea')
+const land = $('land')
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const flourishes = new Set()
 const routeNames = {
@@ -89,14 +94,15 @@ function load(level, save) {
   for (const effect of flourishes) effect.cancel()
   $('ship').hidden = true
   s = archipelago(level, save)
-  half = busy = false
+  half = busy = inspecting = false
+  press = release = null
   selected = s.turn === 1 ? 0 : undefined
   $('bay').textContent = chapters[chapter(level)]
   $('mission').textContent = `Этап ${level} · ${task(s)}`
   $('turn').title = 'Звезда за скорость: победа не позже хода ' + (s.starTurns || 8)
   sea.dataset.climate = String(chapter(level) % 4)
   sea.classList.toggle('charted', level > LEGACY_LEVELS)
-  $('land').innerHTML = s.ports
+  land.innerHTML = s.ports
     .map(
       (p) =>
         `<button class="island" id="i${p.id}" data-id="${p.id}"><i style="background-position:${(p.kind % 2) * 100}% ${p.kind >= 2 ? 100 : 0}%"></i>${portArt(p)}<b class="flag"></b><span class="rate"></span><span class="forecast" aria-hidden="true" hidden></span>${
@@ -203,6 +209,8 @@ function refresh() {
       el.setAttribute('aria-pressed', !busy && selected === p.id)
     else el.removeAttribute('aria-pressed')
     el.classList.toggle('yard', p.built)
+    if (inspecting && preview) el.setAttribute('aria-haspopup', 'dialog')
+    else el.removeAttribute('aria-haspopup')
     el.querySelector('b').textContent = p.fleet
     el.querySelector('.rate').textContent = '+' + production(s, p)
     el.setAttribute(
@@ -244,6 +252,8 @@ function refresh() {
   $('build').textContent = 'Верфь −' + cost
   $('build').disabled = busy || !port || port.built || port.fleet <= cost
   $('wait').disabled = busy
+  $('inspect').disabled = busy || !port || !crew(port)
+  $('inspect').setAttribute('aria-pressed', inspecting)
   const weather = s.rule ? (s.mode ? rules[s.rule] : rules[s.rule] + ' · ' + effects[s.rule]) : ''
   const terrain = [...new Set(Object.values(s.lanes || {}).map((route) => route.kind))]
   const seaState = terrain.map((kind) =>
@@ -271,7 +281,11 @@ function refresh() {
       : port
         ? '<strong>Порт строит корабли</strong>Выберите другой порт или пропуск'
         : '<strong>Ваш ход</strong>Выберите свой порт'
-  $('status').innerHTML = busy ? 'Флот в пути…' : msg
+  $('status').innerHTML = busy
+    ? 'Флот в пути…'
+    : inspecting
+      ? '<strong>Разведка</strong>Выберите порт. Ход не тратится'
+      : msg
   $('half').setAttribute('aria-pressed', half)
 }
 async function cross(o, a) {
@@ -324,6 +338,7 @@ function end() {
 }
 async function turn(a) {
   const current = s
+  inspecting = false
   busy = true
   refresh()
   try {
@@ -356,23 +371,93 @@ async function turn(a) {
     if (err.name !== 'AbortError') throw err
   }
 }
-$('land').onclick = (e) => {
+function inspectPort(to) {
+  const board = s
+  const from = selected
+  const atTurn = s.turn
+  let sendHalf = half
+  const label = (id) =>
+    names[board.ports[id].kind] + (id === board.charter ? ' ★' : board.marks?.includes(id) ? ' ◆' : '')
+  const show = (focus = 'discard') => {
+    const report = routeReport(board, from, to, sendHalf)
+    if (!report) return
+    app.inspect(
+      routeCard(label(from) + ' → ' + label(to), report, sendHalf, crew(board.ports[from]) >= 2),
+      {
+        discard: () => $('i' + to)?.focus({ preventScroll: true }),
+        full: () => {
+          sendHalf = false
+          show('full')
+        },
+        split: () => {
+          sendHalf = true
+          show('split')
+        },
+        sail: () => {
+          app.resume()
+          if (!app.active || busy || board !== s || atTurn !== s.turn || from !== selected) return
+          if (s.ports[from]?.owner !== 1 || course(s, from, to, sendHalf)?.closed !== false) return
+          turn({ from, to, half: sendHalf })
+        },
+      },
+      focus
+    )
+  }
+  show()
+}
+// Удержание лишь меняет смысл клика при отпускании. Таймер не открывает
+// окно под пальцем, и отпускание никогда не подтверждает отправку.
+land.addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary || event.button !== 0 || !app.active || busy) return
+  release = null
+  press = {
+    board: s,
+    from: selected,
+    target: event.target.closest('button'),
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    at: event.timeStamp,
+  }
+})
+land.addEventListener('pointermove', (event) => {
+  if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12)
+    press.moved = true
+})
+land.addEventListener('pointerup', (event) => {
+  if (press?.id !== event.pointerId) return
+  release = { ...press, hold: event.timeStamp - press.at >= 500 }
+  press = null
+})
+land.addEventListener('pointercancel', () => (press = release = null))
+land.addEventListener('pointerleave', () => (press = null))
+land.onclick = (e) => {
   const el = e.target.closest('button')
-  if (!app.active || busy || !el) return
+  const gesture =
+    release &&
+    e.detail > 0 &&
+    release.target === el &&
+    release.board === s &&
+    release.from === selected &&
+    release
+  press = release = null
+  if (!app.active || busy || !el || gesture?.moved) return
   const p = s.ports[Number(el.dataset.id)],
     port = s.ports[selected]
   if (selected === p.id) {
     selected = undefined
-    half = false
+    half = inspecting = false
     refresh()
     return
   }
   const trip = port && course(s, port.id, p.id, half)
-  if (trip && !trip.closed) {
+  if (trip && (inspecting || gesture?.hold)) {
+    inspectPort(p.id)
+  } else if (trip && !trip.closed) {
     turn({ from: selected, to: p.id, half })
   } else if (p.owner === 1) {
     selected = p.id
-    half = false
+    half = inspecting = false
     refresh()
     app.beep(67)
   } else
@@ -381,6 +466,11 @@ $('land').onclick = (e) => {
         ? 'Мель закрыта. Откроется после этого хода'
         : 'Нужен прямой маршрут и хотя бы два корабля'
       : 'Сначала выберите свой порт'
+}
+$('inspect').onclick = () => {
+  if (!app.active || busy) return
+  inspecting = !inspecting
+  refresh()
 }
 $('half').onclick = () => {
   half = !half
@@ -393,6 +483,7 @@ app.attach({
   load,
   refresh,
   focus(on) {
+    if (!on) press = release = null
     sea.classList.toggle('paused', !on)
     if (on && animation?.playState === 'paused') {
       if (reducedMotion.matches) animation.finish()

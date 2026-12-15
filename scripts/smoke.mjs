@@ -117,7 +117,7 @@ async function checkSafeArea() {
     )
     const outside = await page.evaluate(
       ({ top, right, bottom, left }) =>
-        [...document.querySelectorAll('#menu, #actions button, .island, footer, dialog[open]')]
+        [...document.querySelectorAll('#menu, #inspect, #actions button, .island, footer, dialog[open]')]
           .filter((el) => {
             const r = el.getBoundingClientRect()
             return (
@@ -246,6 +246,69 @@ const act = (name) => '[data-act="' + name + '"]'
 const onTurn = (page, turn, max) =>
   page.waitForFunction((text) => document.querySelector('#turn').textContent === text, `${turn}/${max}`)
 
+async function checkRouteReport() {
+  const page = await open('web', {
+    viewport: { width: 320, height: 568 },
+    seed: { ...fresh(), level: 42, stars: Array(41).fill(3), credits: 220 },
+  })
+  await page.tap('#i2')
+  await onTurn(page, 2, 22)
+  await page.tap('#i2')
+  const read = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key + ':browser')), SAVE_KEY)
+  const before = await read()
+  const numbers = () => page.locator('.route-numbers dd').allTextContents()
+  const card = page.getByRole('dialog', { name: 'Разведка маршрута' })
+  await page.tap('#inspect')
+  assert.equal(await page.getAttribute('#i4', 'aria-haspopup'), 'dialog')
+  await page.focus('#i4')
+  await page.keyboard.press('Enter')
+  await card.waitFor()
+  await page.waitForSelector('[data-act=discard]:focus')
+  assert.deepEqual(await numbers(), ['12', '1', '12', '4'])
+  assert.match(await card.textContent(), /Ваш порт · флот 8/)
+  await page.tap(act('split'))
+  assert.deepEqual(await numbers(), ['6', '7', '6', '4'])
+  assert.match(await card.textContent(), /Ваш порт · флот 2/)
+  assert.match(await card.textContent(), /Соперник отобьёт порт: у него останется 3/)
+  assert.equal(await page.getAttribute('#half', 'aria-pressed'), 'false')
+  assert.deepEqual(await read(), before)
+  await page.screenshot({ path: 'release/screens/route-preview.jpg', quality: 92 })
+  await page.keyboard.press('Escape')
+  await card.waitFor({ state: 'hidden' })
+  await page.waitForSelector('#i4:focus')
+  assert.equal(await page.textContent('#turn'), '2/22')
+  assert.deepEqual(await read(), before)
+  await page.tap('#inspect')
+  assert.equal(await page.getAttribute('#inspect', 'aria-pressed'), 'false')
+
+  const box = await page.locator('#i4 .forecast').boundingBox()
+  const client = await page.context().newCDPSession(page)
+  await client.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  })
+  await page.waitForTimeout(600)
+  assert.equal(await card.count(), 0)
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await card.waitFor()
+  assert.deepEqual(await read(), before)
+  await page.tap(act('discard'))
+  await card.waitFor({ state: 'hidden' })
+  assert.deepEqual(await read(), before)
+
+  await page.tap('#inspect')
+  await page.tap('#i4 .forecast')
+  await page.tap(act('split'))
+  await page.tap(act('sail'))
+  await onTurn(page, 3, 22)
+  assert.equal(await page.textContent('#i4.is2 .flag'), '5')
+  assert.equal(await page.locator('#routes .counter').count(), 0)
+  const after = await read()
+  assert.equal(after.run.turn, 3)
+  assert.equal(after.credits, before.credits)
+  await page.close()
+}
+
 async function route(page, from, to, half = false) {
   const selected = page.locator('#land .selected')
   if ((await selected.count()) && (await selected.getAttribute('id')) !== 'i' + from) await selected.tap()
@@ -305,6 +368,12 @@ async function checkExpedition() {
   await tide.tap('#i3 .forecast')
   assert.equal(await tide.textContent('#turn'), '2/24')
   assert.match(await tide.textContent('#status'), /Мель закрыта/)
+  await tide.tap('#inspect')
+  await tide.tap('#i3 .forecast')
+  assert.match(await tide.textContent('#modal'), /Мель закрыта/)
+  assert.equal(await tide.locator(act('sail')).count(), 0)
+  await tide.tap(act('discard'))
+  assert.equal(await tide.textContent('#turn'), '2/24')
   await tide.tap('#wait')
   await onTurn(tide, 3, 24)
   await tide.tap('#i1')
@@ -439,6 +508,7 @@ try {
   await checkSafeArea()
   await checkMapControls()
   await checkCounterattack()
+  await checkRouteReport()
   await checkExpedition()
   await checkCompactExpedition()
   await checkRecovery()

@@ -154,14 +154,19 @@ export const wind = (s) => (s.rule === 1 && s.turn % 3 === 0 ? 2 : 0)
 export const crew = (p, half = false) => Math.max(0, half ? Math.floor(p.fleet / 2) : p.fleet - 1)
 export const lane = (s, a, b) => s.lanes?.[laneKey(a, b)]
 export const openLane = (s, route) => route?.kind !== 'shoal' || s.turn % 2 === 1
+const laneBonus = (route, from) =>
+  route?.kind === 'current' && route.from === from ? 2 : route?.kind === 'reef' ? -2 : 0
 export function course(s, from, to, half = false) {
   const p = s.ports[from]
   if (!p?.adj.includes(to)) return null
   const send = crew(p, half)
   if (!send) return null
   const route = lane(s, from, to)
-  const bonus = route?.kind === 'current' && route.from === from ? 2 : route?.kind === 'reef' ? -2 : 0
-  return { send, power: Math.max(1, send + passage(s, p) + bonus), closed: !openLane(s, route) }
+  return {
+    send,
+    power: Math.max(1, send + passage(s, p) + laneBonus(route, from)),
+    closed: !openLane(s, route),
+  }
 }
 export const defense = (p) => p.fleet + (p.fleet > 0 ? p.wall || 0 : 0)
 export function arrival(owner, target, power) {
@@ -186,6 +191,39 @@ export function previewRoute(s, from, to, half = false) {
   if (reply?.to === to && move(trial, 2, reply) && target.owner === 2)
     preview.counter = { from: reply.from, count: target.fleet }
   return preview
+}
+// Разворачиваем известные игроку числа. Расчёт перехода и предупреждение
+// общие с ходом и меткой на карте; доска не меняется.
+export function routeReport(s, from, to, half = false) {
+  const source = s.ports[from]
+  const target = s.ports[to]
+  if (source?.owner !== 1 || !target) return null
+  const trip = course(s, from, to, half)
+  if (!trip) return null
+  if (trip.closed) return { closed: true }
+  const route = lane(s, from, to)
+  const breeze = wind(s)
+  const harbor = passage(s, source) - breeze
+  const terrain = { kind: route?.kind, bonus: laneBonus(route, from) }
+  const after = arrival(1, target, trip.power)
+  return {
+    closed: false,
+    sent: trip.send,
+    home: source.fleet - trip.send,
+    power: trip.power,
+    breeze,
+    harbor,
+    terrain,
+    minimum: trip.power > trip.send + breeze + harbor + terrain.bonus,
+    before: {
+      owner: target.owner,
+      fleet: target.fleet,
+      wall: target.owner !== 1 ? defense(target) - target.fleet : 0,
+    },
+    after,
+    missing: after.owner === 1 ? 0 : defense(target) + 1 - trip.power,
+    counter: previewRoute(s, from, to, half)?.counter?.count ?? null,
+  }
 }
 export function move(s, owner, a) {
   if (!a) return true

@@ -11,6 +11,7 @@ import {
   winner,
   snapshot,
   previewRoute,
+  routeReport,
   buildCost,
   defense,
   course,
@@ -344,6 +345,7 @@ test('a half fleet loses the charter to the reply, unless the arrival already wi
 
 test('warnings match actual counterattacks on captures and reinforcements across the campaign', () => {
   const warned = new Set()
+  let compared = 0
   for (let level = 1; level <= LEVELS; level++) {
     const s = archipelago(level)
     while (!winner(s)) {
@@ -351,9 +353,16 @@ test('warnings match actual counterattacks on captures and reinforcements across
       for (const a of actions(s)) {
         if (!a || a.build) continue
         const preview = previewRoute(s, a.from, a.to, a.half)
+        const report = routeReport(s, a.from, a.to, a.half)
         const next = archipelago(level, before)
         assert.ok(move(next, 1, a))
         const target = next.ports[a.to]
+        assert.deepEqual(report.after, { owner: target.owner, fleet: target.fleet })
+        assert.equal(report.home, next.ports[a.from].fleet)
+        assert.equal(report.sent, s.ports[a.from].fleet - report.home)
+        assert.equal(report.counter, preview.counter?.count ?? null)
+        assert.equal(report.missing, preview.kind === 'short' ? preview.count : 0)
+        compared++
         const ours = target.owner === 1
         const reply = winner(next) ? null : choose(next)
         assert.ok(move(next, 2, reply))
@@ -369,4 +378,52 @@ test('warnings match actual counterattacks on captures and reinforcements across
     }
   }
   assert.deepEqual(warned, new Set(['capture', 'aid']))
+  if (process.env.GUILD_REPORT) console.log({ comparedRoutes: compared })
+})
+
+test('detailed reports distinguish direction, weather, harbor, resistance, minimum and closed water', () => {
+  const s = archipelago(161)
+  const to = s.ports[0].adj[0]
+  const source = s.ports[0]
+  const target = s.ports[to]
+  const key = '0:' + to
+  s.rule = 1
+  s.turn = 3
+  s.charter = 0
+  s.cargo = 2
+  source.fleet = 5
+  target.fleet = 3
+  target.wall = 2
+  s.lanes[key] = { kind: 'current', from: 0 }
+  const initial = structuredClone(s)
+  const report = routeReport(s, 0, to, true)
+  assert.deepEqual(report.terrain, { kind: 'current', bonus: 2 })
+  assert.deepEqual(report.before, { owner: 0, fleet: 3, wall: 2 })
+  assert.deepEqual(report.after, { owner: 1, fleet: 3 })
+  assert.deepEqual([report.sent, report.home, report.power, report.breeze, report.harbor], [2, 3, 8, 2, 2])
+  assert.deepEqual(s, initial)
+  s.lanes[key].from = to
+  const upstream = routeReport(s, 0, to, true)
+  assert.equal(upstream.terrain.bonus, 0)
+  assert.equal(upstream.power, 6)
+  assert.equal(upstream.after.fleet, 1)
+
+  s.lanes[key].kind = 'shoal'
+  s.turn = 4
+  assert.deepEqual(routeReport(s, 0, to), { closed: true })
+  assert.equal(routeReport(s, to, 0), null)
+  assert.equal(routeReport(s, 0, 999), null)
+  s.lanes[key].kind = 'reef'
+  s.cargo = 1
+  source.fleet = 2
+  const shallow = routeReport(s, 0, to)
+  assert.equal(shallow.power, 1)
+  assert.equal(shallow.minimum, true)
+  assert.deepEqual(shallow.after, { owner: 0, fleet: 3 })
+  assert.equal(shallow.missing, 5)
+  target.owner = 1
+  target.fleet = 99
+  const reinforce = routeReport(s, 0, to)
+  assert.equal(reinforce.before.wall, 0)
+  assert.deepEqual(reinforce.after, { owner: 1, fleet: 99 })
 })

@@ -1,0 +1,90 @@
+.order-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  justify-content: space-between;
+}
+#status {
+  min-width: 0;
+}
+#inspect {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 3px 6px;
+  color: #155756;
+  background: #fff3cc;
+  border: 1px solid #b78a54;
+  border-radius: 12px;
+  font-size: 13px;
+}
+#inspect[aria-pressed='true'] {
+  background: #00645e;
+  color: #fff9db;
+  border-color: #003e38;
+}
+#inspect svg {
+  width: 23px;
+  height: 23px;
+}
+.island {
+  -webkit-touch-callout: none;
+}
+.route-card .route-path {
+  margin: 0 0 10px;
+  color: var(--headline);
+}
+.route-size,
+.route-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.route-size button {
+  margin: 0;
+  padding: 4px;
+}
+.route-size button[aria-pressed='true'] {
+  border: 2px solid #005955;
+  color: #004e4a;
+  background: #dcf4e4;
+}
+.route-numbers {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 12px;
+  margin: 10px 0;
+  padding: 0 6px;
+  text-align: left;
+  font-size: 14px;
+}
+.route-numbers dd {
+  margin: 0;
+  color: #154e4d;
+}
+.route-card .route-modifiers {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.route-outcome {
+  padding: 6px 8px;
+  background: #e7f2dd;
+  border: 1px solid #a8c7a0;
+  border-radius: 9px;
+}
+.route-outcome small {
+  display: block;
+}
+.route-card .route-risk {
+  margin: 6px 0 0;
+  color: #8c3928;
+  font-size: 14px;
+}
+.route-actions button {
+  padding: 4px;
+}
+@media (max-width: 760px) {
+  #inspect span {
+    display: none;
+  }
+}

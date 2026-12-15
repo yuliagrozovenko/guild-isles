@@ -32,12 +32,22 @@ export async function session(options) {
     },
     save: (flush = false) => store.persist(flush),
     start,
+    resume,
     finish,
     menu,
     stages,
     shop,
     beep,
     mute,
+    inspect(content, handlers, focus) {
+      if (pending || (!active && (!modal.open || !modal.querySelector('.route-card')))) return
+      const discard = () => {
+        resume()
+        handlers.discard()
+      }
+      show('Разведка маршрута', content, { ...handlers, discard }, discard)
+      modal.querySelector('[data-act="' + focus + '"]').focus()
+    },
     attach(value) {
       game = value
       load(true)
@@ -111,7 +121,7 @@ export async function session(options) {
   }
   function show(title, content, handlers, back) {
     if (pending) return
-    modal.innerHTML = `<h2>${title}</h2>${content}`
+    modal.innerHTML = `<h2 id="modal-title">${title}</h2>${content}`
     modal.onclick = (e) => {
       const action = e.target.closest('button')?.dataset.act
       if (action && !pending && Object.hasOwn(handlers, action)) handlers[action]()

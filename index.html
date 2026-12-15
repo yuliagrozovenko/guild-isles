@@ -48,14 +48,23 @@
       <div id="rule"></div>
       <footer>
         <div class="turn"><small>Ход</small><b id="turn"></b></div>
-        <div id="status" role="status"></div>
+        <div class="order-summary">
+          <div id="status" role="status"></div>
+          <button id="inspect" aria-label="Разведка маршрута" aria-pressed="false" title="Разведка маршрута">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z" />
+              <circle cx="12" cy="12" r="2.6" />
+            </svg>
+            <span>Разведка</span>
+          </button>
+        </div>
         <div id="actions">
           <button id="half">Флот</button><button id="build">Верфь −4</button
           ><button id="wait">Пропуск</button>
         </div>
       </footer>
     </main>
-    <dialog id="modal"></dialog>
+    <dialog id="modal" aria-labelledby="modal-title"></dialog>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
