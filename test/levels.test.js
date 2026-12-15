@@ -87,3 +87,63 @@ test('strong wind respects port capacity and an even contest does not capture', 
   assert.equal(q.owner, 2)
   assert.equal(q.fleet, 0)
 })
+
+test('marked ports change production, construction or shipping for the current owner', async () => {
+  const { passage, buildCost, wind } = await import('../src/game.js')
+  for (let level = 1; level <= 160; level++) {
+    const s = archipelago(level),
+      p = s.ports[s.charter]
+    assert.equal(p.owner, 0)
+    assert.equal(buildCost(s, p), s.cargo === 1 ? 2 : 4)
+    assert.equal(passage(s, p) - wind(s), s.cargo === 2 ? 2 : 0)
+    assert.equal(production(s, p) - production({ ...s, charter: -1 }, p), s.cargo === 0 ? 1 : 0)
+    p.fleet = 3
+    p.owner = 1
+    assert.equal(move(s, 1, { from: p.id, build: true }), s.cargo === 1)
+  }
+})
+
+test('route preview includes charter and wind but not the following tide or rival turn', async () => {
+  const { previewRoute } = await import('../src/game.js')
+  const s = archipelago(11)
+  s.turn = 3
+  const p = s.ports[s.charter]
+  p.owner = 1
+  p.fleet = 8
+  const fort = s.ports[0]
+  fort.fleet = 97
+  const q = s.ports[3]
+  q.owner = 2
+  q.fleet = 8
+  const before = snapshot(s)
+  assert.deepEqual(previewRoute(s, p.id, q.id, false), { kind: 'capture', count: 3 })
+  assert.deepEqual(previewRoute(s, p.id, q.id, true), { kind: 'short', count: 1 })
+  assert.deepEqual(previewRoute(s, p.id, fort.id, false), { kind: 'aid', count: 99 })
+  assert.equal(previewRoute(s, p.id, s.ports.length - 1, false), null)
+  assert.equal(previewRoute(s, undefined, q.id, false), null)
+  assert.deepEqual(snapshot(s), before)
+  assert.ok(move(s, 1, { from: p.id, to: q.id, half: true }))
+  assert.equal(q.owner, 2)
+  assert.equal(q.fleet, 0)
+  p.fleet = 1
+  assert.equal(previewRoute(s, p.id, q.id, false), null)
+})
+
+test('preview agrees with the actual arrival for both sizes of fleet on all maps', async () => {
+  const { previewRoute } = await import('../src/game.js')
+  for (let level = 1; level <= LEVELS; level++) {
+    const s = archipelago(level)
+    for (const to of s.ports[0].adj) {
+      for (const half of [false, true]) {
+        const board = archipelago(level)
+        const preview = previewRoute(board, 0, to, half)
+        assert.ok(move(board, 1, { from: 0, to, half }))
+        const q = board.ports[to]
+        assert.deepEqual(
+          preview,
+          q.owner === 1 ? { kind: 'capture', count: q.fleet } : { kind: 'short', count: q.fleet + 1 }
+        )
+      }
+    }
+  }
+})

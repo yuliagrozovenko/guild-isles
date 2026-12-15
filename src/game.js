@@ -77,6 +77,11 @@ export function archipelago(level, save = null) {
     max: 22,
     goal: Math.floor(ports.length / 2) + 1,
     rule: level < 4 ? 0 : level % 5,
+    // Each charter selects a real neutral settlement. The first stretch is a tutorial.
+    charter:
+      (level < 8 ? 1 : level % 3 === 0 ? 1 + sides : 1) +
+      ((level - 1) % (level === 1 ? 1 : level >= 8 && level % 3 === 0 ? lanes : sides)),
+    cargo: level < 8 ? 0 : level % 3,
     rank,
   }
   if (valid(s, save)) {
@@ -115,10 +120,21 @@ function valid(s, save) {
     return n > 0 && n < s.goal
   })
 }
+export const cargoNames = ['Корабельный лес', 'Мастерская', 'Почтовый маяк']
+export const cargoRules = [
+  'Порт строит ещё один корабль',
+  'Верфь стоит два корабля',
+  '+2 корабля в пути из порта',
+]
+export const buildCost = (s, p) => (s.cargo === 1 && s.charter === p.id ? 2 : 4)
+export const passage = (s, p) => wind(s) + (s.cargo === 2 && s.charter === p.id ? 2 : 0)
 export function production(s, p) {
   if (p.kind === 0 && s.rule === 3 && s.turn % 2 === 0) return 0
   const base = p.kind === 2 && s.rule === 2 ? 3 : p.kind >= 2 ? 2 : 1
-  return (base + Number(p.built)) * (s.rule === 4 && s.turn % 4 === 0 ? 2 : 1)
+  return (
+    (base + Number(p.built) + Number(s.cargo === 0 && p.id === s.charter)) *
+    (s.rule === 4 && s.turn % 4 === 0 ? 2 : 1)
+  )
 }
 export const wind = (s) => (s.rule === 1 && s.turn % 3 === 0 ? 2 : 0)
 export const crew = (p, half = false) => Math.max(0, half ? Math.floor(p.fleet / 2) : p.fleet - 1)
@@ -127,21 +143,31 @@ export function arrival(owner, target, power) {
   if (power > target.fleet) return { owner, fleet: Math.min(99, power - target.fleet) }
   return { owner: target.owner, fleet: target.fleet - power }
 }
+// Показываем результат прибытия до ответного хода и прилива.
+// При равенстве порт остаётся у защитника: для захвата не хватает одного.
+export function previewRoute(s, from, to, half = false) {
+  const p = s.ports[from],
+    q = s.ports[to]
+  if (p?.owner !== 1 || !q || !p.adj.includes(to) || !crew(p)) return null
+  const result = arrival(1, q, crew(p, half) + passage(s, p))
+  if (result.owner !== 1) return { kind: 'short', count: result.fleet + 1 }
+  return { kind: q.owner === 1 ? 'aid' : 'capture', count: result.fleet }
+}
 export function move(s, owner, a) {
   if (!a) return true
   const p = s.ports[a.from],
     q = s.ports[a.to]
   if (!p || p.owner !== owner) return false
   if (a.build) {
-    if (p.built || p.fleet < 5) return false
-    p.fleet -= 4
+    if (p.built || p.fleet <= buildCost(s, p)) return false
+    p.fleet -= buildCost(s, p)
     p.built = true
     return true
   }
   const send = crew(p, a.half)
   if (!q || !send || !p.adj.includes(q.id)) return false
   p.fleet -= send
-  Object.assign(q, arrival(owner, q, send + wind(s)))
+  Object.assign(q, arrival(owner, q, send + passage(s, p)))
   return true
 }
 export function choose(s, o = 2) {
@@ -151,7 +177,7 @@ export function choose(s, o = 2) {
     if (p.owner !== o || p.fleet < 2) continue
     const nearby = p.adj.map((id) => s.ports[id])
     for (const t of nearby) {
-      const f = crew(p) + wind(s)
+      const f = crew(p) + passage(s, p)
       const canTake = f > t.fleet
       const ahead = o === 1 ? t.x > p.x : t.x < p.x
       if (t.owner === o) {

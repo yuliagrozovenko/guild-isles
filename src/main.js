@@ -9,12 +9,15 @@ import {
   archipelago,
   snapshot,
   crew,
-  arrival,
+  previewRoute,
   move,
   choose,
   winner,
   tide,
-  wind,
+  buildCost,
+  passage,
+  cargoNames,
+  cargoRules,
   production,
   totals,
 } from './game.js'
@@ -33,7 +36,7 @@ const options = {
   skinLabel: 'Цвет вашей гильдии',
   skins: ['Бирюза', 'Сапфир', 'Аметист', 'Малахит', 'Флаг адмирала'],
   colors: ['#009893', '#266ada', '#974db4', '#238a42', '#c17b11'],
-  help: '<p>Займите большинство портов или вытесните соперника. Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны.</p><p>Выберите свой порт, затем соседний по пунктиру. В порту останется один корабль. Можно отправить половину флота. Свой порт получит подкрепление, в чужом силы вычитаются. Для захвата нужно численное преимущество.</p><p>После ответного хода каждый ваш порт строит указанное число кораблей. Верфь стоит 4 корабля и даёт ещё один за ход. При пропуске соперник ходит как обычно.</p><p>После 22 ходов решает число портов, затем размер флота. При равенстве побеждает соперник. Бонусные звёзды дают за победу за 8 ходов и сохранение крепости.</p>',
+  help: '<p>Золотая звезда отмечает особый порт. Его бонус действует у текущего владельца. Победите, удерживая особый порт, и получите печать и 20 монет. Награду можно взять один раз на каждом этапе.</p><p>Займите большинство портов или вытесните соперника. Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны.</p><p>Выберите свой порт, затем соседний по пунктиру. В режиме «Весь флот» в порту останется один корабль. Можно отправить половину флота. Свой порт получит подкрепление, в чужом силы вычитаются. Для захвата нужно численное преимущество.</p><p>Значок над соседним портом показывает результат сразу после прибытия, до ответа соперника. ✓ — захват, ↑ — подкрепление: число показывает, сколько кораблей останется в порту. ✕ — сколько кораблей не хватает для захвата. Нажмите «Весь флот», чтобы сравнить с отправкой половины.</p><p>После ответного хода каждый ваш порт строит указанное число кораблей. Обычная верфь стоит 4 корабля и даёт ещё один за ход. При пропуске соперник ходит как обычно.</p><p>После 22 ходов решает число портов, затем размер флота. При равенстве побеждает соперник. Бонусные звёзды дают за победу за 8 ходов и сохранение крепости.</p>',
 }
 const app = await session(options)
 let s, selected, half, busy, animation
@@ -46,10 +49,11 @@ function load(level, save) {
   selected = s.turn === 1 ? 0 : undefined
   $('bay').textContent = chapters[chapter(level)]
   $('mission').textContent = `Этап ${level} · Займите ${s.goal} из ${s.ports.length}`
+  sea.dataset.climate = String(chapter(level) % 4)
   $('land').innerHTML = s.ports
     .map(
       (p) =>
-        `<button class="island" id="i${p.id}" data-id="${p.id}"><i style="background-position:${(p.kind % 2) * 100}% ${p.kind >= 2 ? 100 : 0}%"></i><b class="flag"></b><span class="rate"></span></button>`
+        `<button class="island" id="i${p.id}" data-id="${p.id}"><i style="background-position:${(p.kind % 2) * 100}% ${p.kind >= 2 ? 100 : 0}%"></i><b class="flag"></b><span class="rate"></span><span class="forecast" aria-hidden="true" hidden></span>${p.id === s.charter ? '<span class="charter-mark" aria-hidden="true">★</span>' : ''}</button>`
     )
     .join('')
   $('routes').innerHTML = s.links.map(([a, b]) => `<line id="l${a}-${b}"/>`).join('')
@@ -81,29 +85,48 @@ function layout() {
     }
   }
 }
+const forecasts = {
+  capture: ['✓', 'Захват · останется '],
+  aid: ['↑', 'Подкрепление · станет '],
+  short: ['✕', 'Для захвата нужно ещё '],
+}
 function refresh() {
   document.documentElement.style.setProperty('--us', options.colors[app.skin])
+  sea.classList.toggle('pearl', app.effect)
   $('ours').textContent = totals(s, 1).count
   $('theirs').textContent = totals(s, 2).count
   $('turn').textContent = Math.min(s.max, s.turn) + '/' + s.max
   const port = s.ports[selected]
   for (const p of s.ports) {
     const el = $('i' + p.id)
-    el.className =
-      'island is' +
-      p.owner +
-      (selected === p.id ? ' selected' : !busy && port?.adj.includes(p.id) && crew(port) ? ' available' : '')
+    const preview = !busy && previewRoute(s, selected, p.id, half)
+    const badge = el.querySelector('.forecast')
+    let outcome = ''
+    badge.hidden = !preview
+    if (preview) {
+      const [symbol, description] = forecasts[preview.kind]
+      outcome = description + preview.count
+      badge.dataset.kind = preview.kind
+      badge.textContent = symbol + ' ' + preview.count
+      el.title = names[p.kind] + ' · ' + outcome
+    } else {
+      el.removeAttribute('title')
+    }
+    el.className = 'island is' + p.owner + (selected === p.id ? ' selected' : preview ? ' available' : '')
+    el.classList.toggle('yard', p.built)
     el.querySelector('b').textContent = p.fleet
     el.querySelector('.rate').textContent = '+' + production(s, p)
     el.setAttribute(
       'aria-label',
-      names[p.kind] +
+      (p.id === s.charter ? cargoNames[s.cargo] + '. ' : '') +
+        names[p.kind] +
         ', ' +
         ['нейтральный', 'ваш', 'соперника'][p.owner] +
         ', флот ' +
         p.fleet +
         ', прирост ' +
-        production(s, p)
+        production(s, p) +
+        (outcome ? '. ' + outcome : '')
     )
   }
   for (const [a, b] of s.links)
@@ -113,31 +136,21 @@ function refresh() {
     )
   $('half').textContent = half ? 'Половина' : 'Весь флот'
   $('half').disabled = busy || !port || crew(port) < 2
-  $('build').disabled = busy || !port || port.built || port.fleet < 5
+  const cost = port ? buildCost(s, port) : 4
+  $('build').textContent = 'Верфь −' + cost
+  $('build').disabled = busy || !port || port.built || port.fleet <= cost
   $('wait').disabled = busy
   $('rule').textContent = s.rule ? rules[s.rule] + ' · ' + effects[s.rule] : ''
+  $('rule').textContent =
+    '★ ' + cargoNames[s.cargo] + ' · ' + cargoRules[s.cargo] + (s.rule ? '  /  ' + $('rule').textContent : '')
   const msg =
     port && crew(port)
-      ? `<strong>В поход · ${crew(port, half)}${wind(s) ? ' + ' + wind(s) : ''} ⚓</strong>Выберите порт по пунктиру`
+      ? `<strong>В поход · ${crew(port, half)}${passage(s, port) ? ' + ' + passage(s, port) : ''} ⚓</strong>Выберите порт по пунктиру`
       : port
         ? '<strong>Порт строит корабли</strong>Выберите другой порт или пропуск'
         : '<strong>Ваш ход</strong>Выберите свой порт'
   $('status').innerHTML = busy ? 'Флот в пути…' : msg
   $('half').setAttribute('aria-pressed', half)
-  for (const p of s.ports) {
-    const el = $('i' + p.id)
-    if (!el.classList.contains('available')) {
-      el.removeAttribute('title')
-      continue
-    }
-    const fleet = crew(port, half) + wind(s)
-    const result = arrival(1, p, fleet)
-    const outcome =
-      result.owner !== 1
-        ? 'Для захвата нужно ещё ' + (result.fleet + 1)
-        : (p.owner === 1 ? 'Подкрепление · ' : 'Захват · останется ') + result.fleet
-    el.title = names[p.kind] + ' · ' + outcome
-  }
 }
 async function cross(o, a) {
   if (!a || a.build) return
@@ -145,10 +158,25 @@ async function cross(o, a) {
   ship.hidden = false
   ship.style.color = o === 1 ? 'var(--us)' : 'var(--red)'
   const point = (id) => ({ left: s.ports[id].pos.x + 'px', top: s.ports[id].pos.y + 'px' })
-  animation = ship.animate([point(a.from), point(a.to)], {
-    duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 20 : 460,
-    easing: 'ease-in-out',
-  })
+  const start = s.ports[a.from].pos,
+    end = s.ports[a.to].pos
+  const peak = Math.min(36, Math.hypot(start.x - end.x, start.y - end.y) * 0.19)
+  ship.classList.toggle('gold', app.effect && o === 1)
+  animation = ship.animate(
+    [
+      point(a.from),
+      {
+        left: (start.x + end.x) / 2 + 'px',
+        top: (start.y + end.y) / 2 - peak + 'px',
+        rotate: start.x > end.x ? '-12deg' : '12deg',
+      },
+      point(a.to),
+    ],
+    {
+      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 20 : 460,
+      easing: 'ease-in-out',
+    }
+  )
   if (!app.active) animation.pause()
   await animation.finished
   ship.hidden = true
@@ -159,7 +187,13 @@ function end() {
   if (!won) return false
   const turns = Math.min(s.max, s.turn)
   const score = won === 1 ? 1 + Number(turns <= 8) + Number(s.ports[0].owner === 1) : 0
-  app.finish(score, `Порты ${totals(s, 1).count} — ${totals(s, 2).count} · Ходов ${turns}`)
+  const seal = s.ports[s.charter].owner === 1
+  app.finish(
+    score,
+    `Порты ${totals(s, 1).count} — ${totals(s, 2).count} · Ходов ${turns}` +
+      (seal ? ' · ★ Порт удержан' : ''),
+    seal
+  )
   return true
 }
 async function turn(a) {
@@ -172,6 +206,17 @@ async function turn(a) {
       await cross(o, action)
       if (current !== s) return
       if (!move(s, o, action)) break
+      if (action && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const el = $('i' + (action.to ?? action.from))
+        el.querySelector('i').animate([{ scale: 1 }, { scale: 1.16 }, { scale: 1 }], { duration: 420 })
+        el.querySelector('b').animate(
+          [
+            { translate: '0 -14px', opacity: 0.25 },
+            { translate: '0 0', opacity: 1 },
+          ],
+          { duration: 360 }
+        )
+      }
       selected = undefined
       refresh()
       if (end()) return

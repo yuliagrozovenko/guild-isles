@@ -85,7 +85,13 @@ try {
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
 
+  assert.equal(await page.textContent('#i1 .forecast'), '✓ 12')
+  assert.match(await page.getAttribute('#i1', 'aria-label'), /Захват · останется 12/)
+  await page.tap('#half')
+  assert.equal(await page.textContent('#i1 .forecast'), '✓ 6')
+  await page.tap('#half')
   await page.tap('#i1')
+  await page.waitForSelector('#i1 .forecast', { state: 'hidden' })
   await page.waitForFunction(() => document.querySelector('#turn').textContent === '2/22')
   await page.reload()
   await page.waitForSelector('#i1.is1')
@@ -110,8 +116,24 @@ try {
   })
   assert.match(await late.textContent('#mission'), /160/)
 
+  assert.equal(await late.locator('.forecast:visible').count(), 3)
+  assert.equal(await late.textContent('#i1 .forecast'), '✓ 8')
   await late.waitForTimeout(360)
   await late.screenshot({ path: 'release/screens/mobile.jpg', quality: 88 })
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+  ]) {
+    await late.setViewportSize({ width, height })
+    await late.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    )
+    const clear = await late.locator('.charter-mark').evaluate((star) => {
+      const badge = star.closest('button').querySelector('.forecast').getBoundingClientRect()
+      return badge.width > 0 && badge.left >= 0 && badge.right < star.getBoundingClientRect().left
+    })
+    assert.ok(clear, 'Прогноз не должен перекрывать золотую звезду: ' + width + '×' + height)
+  }
   await late.close()
   console.log('Offline and web builds OK')
   for (const [mode, client] of [

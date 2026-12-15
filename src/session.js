@@ -1,5 +1,6 @@
+import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
-import { win, LEVELS, CHAPTER, chapter } from './campaign.js'
+import { contract, win, LEVELS, CHAPTER, chapter } from './campaign.js'
 export const $ = (id) => document.getElementById(id)
 export function button(id, text, cls = '') {
   return `<button data-act="${id}" class="${cls}">${text}</button>`
@@ -23,6 +24,9 @@ export async function session(options) {
     get active() {
       return active
     },
+    get effect() {
+      return !!sdk.effect && !store.state.hideEffect
+    },
     get skin() {
       return store.state.skin === 4 && !sdk.premium ? 0 : store.state.skin
     },
@@ -38,6 +42,7 @@ export async function session(options) {
       game = value
       load(true)
       sdk.ready()
+      if (sdk.web && location.hash === '#store') shop(menu, 'Проверьте статус покупки')
       sync()
     },
   }
@@ -114,12 +119,14 @@ export async function session(options) {
     modal.close()
     sync()
   }
-  function finish(stars, summary) {
+  function finish(stars, summary, achieved = false) {
     if (finished) return
     finished = true
     const s = api.data
     s.run = null
-    const earned = stars ? win(s, stars) : 0
+    const base = stars ? win(s, stars) : 0
+    const extra = contract(s, stars && achieved)
+    const earned = base + extra
     api.save(true)
     const complete = s.level === LEVELS && stars
     const title = complete ? options.final : stars ? options.success : options.loss
@@ -139,6 +146,7 @@ export async function session(options) {
       show(
         title,
         medals +
+          (extra ? '<p class="badge-win">◆ Задание выполнено · +20</p>' : '') +
           `<p>${summary}${earned ? ' · +' + earned + ' ' + options.coin : ''}</p>` +
           (stars && !complete ? button('next', options.next, 'primary') : '') +
           button('again', 'Ещё раз', stars ? '' : 'primary') +
@@ -182,12 +190,12 @@ export async function session(options) {
       return button(
         level,
         level + '<small>' + '★'.repeat(api.data.stars[level - 1] || 0) + '</small>',
-        api.data.level === level ? 'primary' : ''
+        (api.data.level === level ? 'primary' : '') + (api.data.medals?.includes(level) ? ' contract' : '')
       )
     }).join('')
     show(
       options.map,
-      `<div class="pages">${button('prev', '‹')}<b>${options.chapters[page]}</b>${button('next', '›')}</div><div class="levels">${levels}</div>` +
+      `<div class="pages">${button('prev', '‹')}<b>${options.chapters[page]}</b>${button('next', '›')}</div><div class="levels">${levels}</div><p>◆ Печати гильдии · ${api.data.medals?.length || 0} / 160</p>` +
         button('back', 'Назад'),
       handlers,
       back
@@ -212,22 +220,29 @@ export async function session(options) {
     const prices = [0, 50, 120, 240]
     const s = api.data
     const actions = { back }
+    const cabinet = boutique({
+      sdk,
+      save: s,
+      actions,
+      button,
+      run: (fn) =>
+        outside(fn, (m) => {
+          game.refresh?.()
+          shop(back, m)
+        }),
+      redraw: () => {
+        game.refresh?.()
+        shop(back)
+      },
+      store: api.save,
+    })
     const skins = options.skins
       .map((name, i) => {
         if (i === 4 && !sdk.product && !sdk.premium) return ''
         const owned = i === 4 ? sdk.premium : s.owned.includes(i)
         actions[i] = () => {
           if (i === 4 && !owned) {
-            outside(
-              async () => {
-                if (!(await sdk.buy())) return 'Покупка не завершена'
-                s.skin = 4
-                api.save()
-                game.refresh?.()
-                return 'Оформление получено'
-              },
-              (m) => shop(back, m)
-            )
+            cabinet.primary()
             return
           }
           if (!owned) {
@@ -261,12 +276,13 @@ export async function session(options) {
     show(
       options.shop,
       `<p>${s.credits} ${options.coin} · ${options.skinLabel}</p>${skins}<p role="status">${message || 'За каждую новую звезду вы получаете 10 ' + options.coin}</p>` +
+        cabinet.html +
         (sdk.ad ? button('ad', 'Смотреть рекламу · +40 ' + options.coin) : '') +
         button('back', 'Назад', 'primary'),
       actions,
       back
     )
-    if ($('price')) $('price').textContent = sdk.product.price
+    cabinet.fill()
   }
   function menu(message = '') {
     if (!game || finished || pending) return
@@ -326,7 +342,7 @@ export async function session(options) {
       },
       resume
     )
-    $('who').textContent = who
+    $('who').textContent = sdk.conflict ? 'Профиль обновлён на другом устройстве. Перезапустите игру.' : who
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && active && !options.immediate) menu()
