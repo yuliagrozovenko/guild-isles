@@ -1,19 +1,32 @@
+import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
-import { win, LEVELS, CHAPTER, chapter } from './campaign.js'
+import { contract, win, LEGACY_LEVELS, LEVELS, chapterRange, chapter } from './campaign.js'
+import { makeSoundscape } from './sound.js'
+import { logPanel, bindLog } from './logbook.js'
+import { TRIAL_SCORE } from './sea-score.js'
+import { shield } from './port-art.js'
 export const $ = (id) => document.getElementById(id)
 export function button(id, text, cls = '') {
   return `<button data-act="${id}" class="${cls}">${text}</button>`
 }
+function trialHint(lost) {
+  if (!lost) return 'Наметьте два подхода к маякам. Можно ли взять второй, не перебрасывая флот с первого?'
+  if (lost.kind === 3)
+    return 'Перед выходом из крепости сравните варианты «Весь флот» и «Половина» в «Разведке». Строка «Останется дома» покажет, сколько кораблей будет защищать порт.'
+  return 'Откройте «Разведку» кнопкой с глазом. Если прогноз предупреждает о потере гавани, проверьте другой маршрут или размер флота до отправки.'
+}
 export async function session(options) {
   const modal = $('modal'),
     root = $('game')
-  let audio,
-    store,
+  const audio = makeSoundscape()
+  let store,
     sdk,
     game,
     finished = false,
+    resultOpen = false,
     pending = false,
     started = false,
+    scoreLevel = 1,
     active = false
   const holds = new Set()
   const api = {
@@ -23,32 +36,54 @@ export async function session(options) {
     get active() {
       return active
     },
+    get effect() {
+      return !!sdk.effect && !store.state.hideEffect
+    },
     get skin() {
       return store.state.skin === 4 && !sdk.premium ? 0 : store.state.skin
     },
     save: (flush = false) => store.persist(flush),
     start,
+    resume,
     finish,
+    finishTrial,
     menu,
     stages,
     shop,
-    beep,
+    cue: audio.play,
     mute,
+    inspect(content, handlers, focus) {
+      if (pending || (!active && (!modal.open || !modal.querySelector('.route-card')))) return
+      const discard = () => {
+        resume()
+        handlers.discard()
+      }
+      show('Разведка маршрута', content, { ...handlers, discard }, discard)
+      modal.querySelector('[data-act="' + focus + '"]').focus()
+    },
     attach(value) {
       game = value
       load(true)
       sdk.ready()
+      if (!sdk.recoveryPending && sdk.web && location.hash === '#store')
+        shop(menu, 'Проверьте статус покупки')
       sync()
     },
   }
-  function sync() {
+  function sync(rewind = false) {
     if (!sdk || !game) return
-    const locked = holds.size > 0
+    const locked = holds.size > 0 || document.hidden
     root.inert = locked
     modal.inert = locked
-    if (locked || !api.data.sound || modal.open) audio?.suspend().catch(() => {})
-    else if (audio?.state === 'suspended') audio.resume().catch(() => {})
-    const running = !locked && !modal.open && !finished && started
+    const running = !locked && !modal.open && !finished && started && !sdk.recoveryPending
+    // У результата звучит только короткая каденция. В меню, разведке,
+    // при рекламе и в скрытой вкладке молчат обе шины.
+    audio.update(
+      running ? 'play' : !locked && resultOpen && modal.open ? 'result' : 'silent',
+      api.data,
+      scoreLevel,
+      rewind
+    )
     if (active === running) return
     active = running
     game.focus?.(running)
@@ -59,25 +94,10 @@ export async function session(options) {
     else holds.delete(k)
     sync()
   }
-  function beep(note = 72, duration = 0.1, wave = 'sine', volume = 0.045, delay = 0) {
-    if (!audio || !api.data.sound || audio.state !== 'running') return
-    const osc = audio.createOscillator(),
-      gain = audio.createGain(),
-      now = audio.currentTime + delay
-    osc.type = wave
-    osc.frequency.value = 440 * 2 ** ((note - 69) / 12)
-    gain.gain.setValueAtTime(0.001, now)
-    gain.gain.linearRampToValueAtTime(volume, now + 0.012)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
-    osc.connect(gain).connect(audio.destination)
-    osc.start(now)
-    osc.stop(now + duration + 0.01)
-  }
   function mute() {
     api.data.sound = !api.data.sound
     api.save()
     sync()
-    beep()
     game.refresh?.()
   }
   function start() {
@@ -87,17 +107,26 @@ export async function session(options) {
   }
   function load(restore = false) {
     modal.close()
-    finished = false
+    finished = resultOpen = false
     started = !!options.immediate
     if (!restore) api.data.run = null
-    sync()
     game.load(api.data.level, restore ? api.data.run : null)
+    scoreLevel = api.data.level
     if (!restore) api.save(true)
-    sync()
+    if (sdk.recoveryPending) {
+      show(
+        'Ожидаем синхронизацию',
+        '<p>Облачная копия пока не подтверждает ваш прогресс. Партия и награды остались на этом устройстве. Игра не будет перезаписывать сохранение или проводить покупки до проверки.</p>' +
+          button('reload', 'Проверить ещё раз', 'primary'),
+        { reload: () => location.reload() }
+      )
+    }
+    sync(true)
   }
-  function show(title, content, handlers, back) {
+  function show(title, content, handlers, back, result = false) {
     if (pending) return
-    modal.innerHTML = `<h2>${title}</h2>${content}`
+    resultOpen = result
+    modal.innerHTML = `<h2 id="modal-title">${title}</h2>${content}`
     modal.onclick = (e) => {
       const action = e.target.closest('button')?.dataset.act
       if (action && !pending && Object.hasOwn(handlers, action)) handlers[action]()
@@ -112,14 +141,116 @@ export async function session(options) {
   }
   function resume() {
     modal.close()
+    resultOpen = false
     sync()
   }
-  function finish(stars, summary) {
+  function logButton() {
+    return game.journal && (!game.moving || finished) ? button('log', 'Бортовой журнал') : ''
+  }
+  function journal(back) {
+    if (!game.journal) return
+    const returnTo = () => {
+      back()
+      modal.querySelector('[data-act=log]')?.focus()
+    }
+    show(
+      'Бортовой журнал',
+      logPanel + button('back', finished ? 'К итогу' : 'В меню', 'primary'),
+      { back: returnTo },
+      returnTo
+    )
+    bindLog(modal, game.journal)
+  }
+  function trialBrief() {
+    if (game.moving) return
+    show(
+      'Два маяка',
+      '<p class="watch-order">За шесть ходов зажгите два маяка и сохраните оба порта.</p>' +
+        '<p>◆ Оба маяка под вашим флагом сразу дают победу, даже на шестом ходу.</p>' +
+        `<p>${shield} Не отдавайте крепость и гавань. Знак ⚠ на маршруте означает потерю порта.</p>` +
+        '<p class="trial-note">Пропуск и верфь тоже тратят ход. Старт фиксирован. Без наград и записи в кампанию.</p>' +
+        button('begin', 'Начать испытание', 'primary') +
+        button('back', 'Назад'),
+      { begin: startTrial, back: () => menu() },
+      () => menu()
+    )
+    modal.querySelector('[data-act=begin]').focus({ preventScroll: true })
+  }
+  function startTrial() {
+    modal.close()
+    finished = resultOpen = false
+    started = true
+    scoreLevel = TRIAL_SCORE
+    game.startTrial()
+    sync(true)
+    $('i0').focus({ preventScroll: true })
+  }
+  function returnToCampaign() {
+    load(true)
+    $('menu').focus({ preventScroll: true })
+  }
+  function trialMenu() {
+    show(
+      'Два маяка',
+      '<p>Зажгите оба маяка за шесть ходов. Не отдавайте крепость и гавань.</p>' +
+        button('play', 'Продолжить', 'primary') +
+        button('retry', 'С начала испытания') +
+        button('campaign', 'Вернуться в кампанию') +
+        logButton() +
+        button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
+        button('audio', 'Музыка и эффекты') +
+        '<p class="trial-note">При выходе сохранится только партия кампании.</p>',
+      {
+        play: resume,
+        retry: startTrial,
+        campaign: returnToCampaign,
+        log: () => journal(trialMenu),
+        sound: () => {
+          mute()
+          trialMenu()
+        },
+        audio: () => audioSettings(),
+      },
+      resume
+    )
+    modal.querySelector('[data-act=play]').focus()
+  }
+  function finishTrial({ lost, lit, result }, turns) {
+    if (finished || !game.inTrial) return
+    finished = true
+    const won = result === 1
+    const reason = won
+      ? 'Крепость и гавань под вашей защитой.'
+      : lost
+        ? `${lost.label} потеряна.`
+        : 'Оба родных порта удержаны. Не хватило маяков.'
+    const actions =
+      button('retry', 'Повторить испытание', 'primary') + button('campaign', 'Вернуться в кампанию')
+    const coach = won
+      ? ''
+      : `<details class="trial-coach"><summary>Что попробовать</summary><p>${trialHint(lost)}</p></details>`
+    const outcome = () =>
+      show(
+        won ? 'Оба маяка горят!' : lost ? 'Порт потерян' : 'Ходы закончились',
+        `<p class="watch-order">◆ Маяки ${lit}/2 · Ходов ${turns}/6</p><p>${reason}</p>` +
+          (won
+            ? actions + logButton()
+            : `<div class="trial-result-actions">${actions}</div><div class="trial-log-row">${coach}${button('log', 'Ходы')}</div>`),
+        { retry: startTrial, campaign: returnToCampaign, log: () => journal(outcome) },
+        returnToCampaign,
+        true
+      )
+    outcome()
+    audio.play(won ? 'win' : 'loss')
+  }
+  function finish(stars, summary, achieved = false) {
     if (finished) return
     finished = true
     const s = api.data
     s.run = null
-    const earned = stars ? win(s, stars) : 0
+    const base = stars ? win(s, stars) : 0
+    const extra = contract(s, stars && achieved)
+    const earned = base + extra
     api.save(true)
     const complete = s.level === LEVELS && stars
     const title = complete ? options.final : stars ? options.success : options.loss
@@ -131,6 +262,7 @@ export async function session(options) {
       },
       levels: () => stages(chapter(s.level), result),
       shop: () => shop(result),
+      log: () => journal(result),
     }
     function result() {
       const medals = stars
@@ -139,26 +271,36 @@ export async function session(options) {
       show(
         title,
         medals +
+          (extra ? '<p class="badge-win">◆ Задание выполнено · +20</p>' : '') +
           `<p>${summary}${earned ? ' · +' + earned + ' ' + options.coin : ''}</p>` +
-          (stars && !complete ? button('next', options.next, 'primary') : '') +
+          (stars && !complete
+            ? button('next', s.level === LEGACY_LEVELS ? 'К новым экспедициям' : options.next, 'primary')
+            : '') +
           button('again', 'Ещё раз', stars ? '' : 'primary') +
           button('levels', options.map) +
-          button('shop', options.shop),
-        actions
+          button('shop', options.shop) +
+          logButton(),
+        actions,
+        undefined,
+        true
       )
     }
     result()
+    audio.play(stars ? 'win' : 'loss')
   }
   function stages(page = chapter(api.data.level), back = menu) {
     const pages = options.chapters.length
+    const frontier = Math.min(LEVELS, api.data.stars.length + 1)
+    const { first, count } = chapterRange(page)
     const handlers = {
       prev: () => stages((page + pages - 1) % pages, back),
       next: () => stages((page + 1) % pages, back),
+      frontier: () => stages(chapter(frontier), back),
       back,
     }
-    const levels = Array.from({ length: CHAPTER }, (_, i) => {
-      const level = page * CHAPTER + i + 1
-      if (level > api.data.stars.length + 1) return `<button disabled>${level}</button>`
+    const levels = Array.from({ length: count }, (_, i) => {
+      const level = first + i
+      if (level > frontier) return `<button disabled>${level}</button>`
       handlers[level] = () => {
         if (level === api.data.level && !finished) {
           resume()
@@ -182,16 +324,21 @@ export async function session(options) {
       return button(
         level,
         level + '<small>' + '★'.repeat(api.data.stars[level - 1] || 0) + '</small>',
-        api.data.level === level ? 'primary' : ''
+        (api.data.level === level ? 'primary' : '') + (api.data.medals?.includes(level) ? ' contract' : '')
       )
     }).join('')
     show(
       options.map,
-      `<div class="pages">${button('prev', '‹')}<b>${options.chapters[page]}</b>${button('next', '›')}</div><div class="levels">${levels}</div>` +
+      `<div class="pages">${button('prev', '‹')}<b><small>Глава ${page + 1} / ${pages}</small>${options.chapters[page]}</b>${button('next', '›')}</div>` +
+        (options.tips?.[page] ? `<p class="voyage-tip">${options.tips[page]}</p>` : '') +
+        `<div class="levels">${levels}</div><p>◆ Печати гильдии · ${api.data.medals?.length || 0} / ${LEVELS}</p>` +
+        (page !== chapter(frontier) ? button('frontier', 'К последнему открытому этапу · ' + frontier) : '') +
         button('back', 'Назад'),
       handlers,
       back
     )
+    modal.querySelector('[data-act=prev]').setAttribute('aria-label', 'Предыдущая глава')
+    modal.querySelector('[data-act=next]').setAttribute('aria-label', 'Следующая глава')
   }
   async function outside(work, after) {
     if (pending) return
@@ -212,22 +359,29 @@ export async function session(options) {
     const prices = [0, 50, 120, 240]
     const s = api.data
     const actions = { back }
+    const cabinet = boutique({
+      sdk,
+      save: s,
+      actions,
+      button,
+      run: (fn) =>
+        outside(fn, (m) => {
+          game.refresh?.()
+          shop(back, m)
+        }),
+      redraw: () => {
+        game.refresh?.()
+        shop(back)
+      },
+      store: api.save,
+    })
     const skins = options.skins
       .map((name, i) => {
         if (i === 4 && !sdk.product && !sdk.premium) return ''
         const owned = i === 4 ? sdk.premium : s.owned.includes(i)
         actions[i] = () => {
           if (i === 4 && !owned) {
-            outside(
-              async () => {
-                if (!(await sdk.buy())) return 'Покупка не завершена'
-                s.skin = 4
-                api.save()
-                game.refresh?.()
-                return 'Оформление получено'
-              },
-              (m) => shop(back, m)
-            )
+            cabinet.primary()
             return
           }
           if (!owned) {
@@ -261,15 +415,17 @@ export async function session(options) {
     show(
       options.shop,
       `<p>${s.credits} ${options.coin} · ${options.skinLabel}</p>${skins}<p role="status">${message || 'За каждую новую звезду вы получаете 10 ' + options.coin}</p>` +
+        cabinet.html +
         (sdk.ad ? button('ad', 'Смотреть рекламу · +40 ' + options.coin) : '') +
         button('back', 'Назад', 'primary'),
       actions,
       back
     )
-    if ($('price')) $('price').textContent = sdk.product.price
+    cabinet.fill()
   }
   function menu(message = '') {
     if (!game || finished || pending) return
+    if (game.inTrial) return trialMenu()
     const who = sdk.service
       ? sdk.service + ' · ' + (sdk.authorized ? sdk.name || 'Вход выполнен' : 'Гость')
       : 'Прогресс на этом устройстве'
@@ -283,20 +439,28 @@ export async function session(options) {
       options.title,
       button('play', started ? 'Продолжить' : 'К игре', 'primary') +
         button('map', options.map) +
+        (game.moving
+          ? '<button disabled>Испытание доступно после хода</button>'
+          : button('trial', 'Испытание · Два маяка', 'trial-link')) +
         button('restart', 'Начать заново') +
+        logButton() +
         button('shop', options.shop) +
         button('help', 'Как играть') +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
+        button('audio', 'Музыка и эффекты') +
         `<p id="who"></p>${auth}<p role="status">${message}</p>`,
       {
         play: resume,
         map: () => stages(),
+        trial: trialBrief,
         restart: () => load(),
+        log: () => journal(menu),
         shop: () => shop(),
         sound: () => {
           mute()
           menu()
         },
+        audio: () => audioSettings(),
         help: () =>
           show(
             'Как играть',
@@ -326,7 +490,32 @@ export async function session(options) {
       },
       resume
     )
-    $('who').textContent = who
+    $('who').textContent = sdk.saveBlocked
+      ? 'Хранилище новой версии не читается. Игра не перезапишет ваш прогресс.'
+      : sdk.conflict
+        ? 'Профиль обновлён на другом устройстве. Перезапустите игру.'
+        : who
+  }
+  function audioSettings(focus = 'music') {
+    const line = (kind, label) => {
+      const on = api.data[kind] !== false
+      return `<button data-act="${kind}" aria-pressed="${on}">${label}: ${on ? 'вкл.' : 'выкл.'}</button>`
+    }
+    const toggle = (kind) => {
+      api.data[kind] = api.data[kind] === false
+      api.save()
+      audioSettings(kind)
+    }
+    show(
+      'Музыка и эффекты',
+      line('music', 'Музыка и море') +
+        line('effects', 'Звуки игры') +
+        '<p>Общий звук переключается в меню или клавишей M.</p>' +
+        button('back', 'Назад', 'primary'),
+      { music: () => toggle('music'), effects: () => toggle('effects'), back: () => menu() },
+      () => menu()
+    )
+    modal.querySelector('[data-act="' + focus + '"]')?.focus()
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && active && !options.immediate) menu()
@@ -336,18 +525,19 @@ export async function session(options) {
     if (active && !options.immediate) menu()
   })
   document.addEventListener('contextmenu', (e) => e.preventDefault())
-  function audioUnlock() {
-    if (!store) return
-    try {
-      audio ??= new AudioContext()
-      if (api.data.sound && !holds.size && !modal.open) audio.resume().catch(() => {})
-    } catch {}
+  function audioUnlock(event) {
+    if (store && event.isTrusted && !event.repeat) audio.unlock()
   }
   document.addEventListener('pointerdown', audioUnlock, true)
+  document.addEventListener('pointerup', audioUnlock, true)
   addEventListener('keydown', (e) => {
-    audioUnlock()
+    audioUnlock(e)
     if (modal.open || !game || e.repeat || holds.size) return
-    if (e.key === 'Escape' || e.code === 'KeyP') menu()
+    if (e.key === 'Escape' || e.code === 'KeyP') {
+      // Не дать тому же Escape тут же закрыть только что открытый диалог.
+      e.preventDefault()
+      menu()
+    }
     if (e.code === 'KeyM') mute()
   })
   sdk = await connect(hold)

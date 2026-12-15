@@ -72,8 +72,9 @@ dialog {
   border: 1px solid var(--line);
   border-radius: var(--radius, 8px);
   padding: 24px;
-  width: min(410px, 94vw);
-  max-height: 92dvh;
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  width: min(410px, 94vw, 100vw - var(--safe-left) - var(--safe-right));
+  max-height: min(92dvh, 100dvh - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
   text-align: center;
   box-shadow: 0 12px 50px #01071588;
@@ -175,7 +176,9 @@ dialog button {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

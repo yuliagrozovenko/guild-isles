@@ -7,3 +7,4 @@ release/screens/
 *.db*
 *.sqlite*
 playwright-report/
+promo/gameplay.mp4

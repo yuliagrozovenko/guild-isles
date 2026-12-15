@@ -1,6 +1,19 @@
 export const CHAPTER = 16
-export const LEVELS = 160
-export const chapter = (level) => Math.floor((level - 1) / CHAPTER)
+export const LEGACY_LEVELS = 160
+export const EXPEDITION_SIZE = 20
+export const EXPEDITION_CHAPTERS = 17
+export const LEVELS = LEGACY_LEVELS + EXPEDITION_SIZE * EXPEDITION_CHAPTERS
+const legacyChapters = LEGACY_LEVELS / CHAPTER
+export const chapter = (level) =>
+  level <= LEGACY_LEVELS
+    ? Math.floor((level - 1) / CHAPTER)
+    : legacyChapters + Math.floor((level - LEGACY_LEVELS - 1) / EXPEDITION_SIZE)
+export const chapterRange = (index) => {
+  const old = index < legacyChapters
+  const count = old ? CHAPTER : EXPEDITION_SIZE
+  const first = old ? index * CHAPTER + 1 : LEGACY_LEVELS + (index - legacyChapters) * count + 1
+  return { first, count }
+}
 export function fresh() {
   return { v: 1, updated: 0, stars: [], level: 1, credits: 0, skin: 0, owned: [0], sound: true, run: null }
 }
@@ -24,6 +37,10 @@ export function readSave(raw) {
       !s.owned.includes(0) ||
       !s.owned.every((n) => [0, 1, 2, 3].includes(n)) ||
       ![0, 1, 2, 3, 4].includes(s.skin) ||
+      (s.medals !== undefined &&
+        (!Array.isArray(s.medals) ||
+          s.medals.length > LEVELS ||
+          !s.medals.every((v) => Number.isInteger(v) && v > 0 && v <= s.stars.length))) ||
       typeof s.sound !== 'boolean'
     )
       return null
@@ -54,3 +71,10 @@ export function random(seed) {
 }
 
 export const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
+
+export function contract(s, success) {
+  if (!success || !s.stars[s.level - 1] || s.medals?.includes(s.level)) return 0
+  ;(s.medals ??= []).push(s.level)
+  s.credits += 20
+  return 20
+}
