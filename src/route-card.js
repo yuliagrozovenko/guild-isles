@@ -46,6 +46,9 @@ export function routeCard(path, report, half, canSplit) {
       : missing
         ? `<p class="route-risk">Для захвата не хватает: ${missing}.</p>`
         : '') +
+    (report.loss
+      ? `<p class="route-risk">⚠ ${report.loss} будет потеряна. Испытание закончится поражением.</p>`
+      : '') +
     '<div class="route-actions">' +
     button('discard', 'Отмена') +
     button('sail', 'Отправить', 'primary') +

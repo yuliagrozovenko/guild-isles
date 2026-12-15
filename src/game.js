@@ -30,6 +30,51 @@ export function archipelago(level, save = null) {
   }
   return s
 }
+// Свой расклад, без номера этапа, наград и генератора кампании.
+// Каждый старт получает собственные порты и пути, в том числе после поражения.
+export function beaconTrial() {
+  const ports = [
+    ['Крепость', 3, 1, 9],
+    ['Гавань', 1, 1, 8],
+    ['Мельница', 2, 0, 4],
+    ['Застава', 1, 2, 5],
+    ['Маяк у мельницы', 0, 0, 6],
+    ['Маяк у заставы', 0, 0, 5],
+    ['Форт соперника', 3, 2, 11],
+  ].map(([label, kind, owner, fleet], id) => ({
+    id,
+    label,
+    kind,
+    owner,
+    fleet,
+    home: owner === 1,
+    built: false,
+    adj: [],
+    x: Math.floor(id / 2) / 3,
+    y: id === 6 ? 0.5 : id % 2 ? 0.86 : 0.14,
+  }))
+  const links = [
+    [0, 2],
+    [1, 3],
+    [2, 3],
+    [2, 4],
+    [3, 5],
+    [4, 5],
+    [4, 6],
+    [5, 6],
+  ]
+  for (const [a, b] of links) {
+    ports[a].adj.push(b)
+    ports[b].adj.push(a)
+  }
+  return { trial: true, ports, links, turn: 1, max: 6, rule: 0, mode: 'beacons', marks: [4, 5], signals: 2 }
+}
+export function trialStatus(s) {
+  const lost = s.ports.find((p) => p.home && p.owner !== 1)
+  const lit = s.marks.filter((id) => s.ports[id].owner === 1).length
+  // Соперник может занять оба маяка — их ещё можно вернуть. Родные порты неприкосновенны.
+  return { lost, lit, result: lost || s.turn > s.max ? 2 : lit === s.signals ? 1 : 0 }
+}
 function classic(level) {
   const rng = random(level + 8291),
     rank = (level - 1) / (LEGACY_LEVELS - 1)
@@ -185,11 +230,21 @@ export function previewRoute(s, from, to, half = false) {
   const trial = { ...s, ports: s.ports.map((p) => ({ ...p })) }
   if (!move(trial, 1, { from, to, half })) return null
   const target = trial.ports[to]
-  if (target.owner !== 1) return { kind: 'short', count: defense(s.ports[to]) + 1 - trip.power }
-  const preview = { kind: s.ports[to].owner === 1 ? 'aid' : 'capture', count: target.fleet }
+  const preview =
+    target.owner !== 1
+      ? { kind: 'short', count: defense(s.ports[to]) + 1 - trip.power }
+      : { kind: s.ports[to].owner === 1 ? 'aid' : 'capture', count: target.fleet }
+  // В испытании даже неудачная атака может оставить без защиты другой родной порт.
+  if (!s.trial && preview.kind === 'short') return preview
   const reply = winner(trial) ? null : choose(trial)
-  if (reply?.to === to && move(trial, 2, reply) && target.owner === 2)
-    preview.counter = { from: reply.from, count: target.fleet }
+  if (reply && (reply.to === to || (s.trial && trial.ports[reply.to].home)) && move(trial, 2, reply)) {
+    if (reply.to === to && target.owner === 2 && preview.kind !== 'short')
+      preview.counter = { from: reply.from, count: target.fleet }
+    if (s.trial) {
+      const { lost } = trialStatus(trial)
+      if (lost) preview.loss = lost.label
+    }
+  }
   return preview
 }
 // Разворачиваем известные игроку числа. Расчёт перехода и предупреждение
@@ -206,6 +261,7 @@ export function routeReport(s, from, to, half = false, forecast) {
   const harbor = passage(s, source) - breeze
   const terrain = { kind: route?.kind, bonus: laneBonus(route, from) }
   const after = arrival(1, target, trip.power)
+  const prediction = forecast ?? previewRoute(s, from, to, half)
   return {
     closed: false,
     sent: trip.send,
@@ -222,7 +278,8 @@ export function routeReport(s, from, to, half = false, forecast) {
     },
     after,
     missing: after.owner === 1 ? 0 : defense(target) + 1 - trip.power,
-    counter: (forecast ?? previewRoute(s, from, to, half))?.counter?.count ?? null,
+    counter: prediction?.counter?.count ?? null,
+    ...(prediction?.loss ? { loss: prediction.loss } : {}),
   }
 }
 export function move(s, owner, a) {
@@ -243,7 +300,8 @@ export function move(s, owner, a) {
   return true
 }
 export function choose(s, o = 2) {
-  if (o === 2 && ((s.level <= 3 && s.turn % 2 === 1) || (s.level <= 32 && s.turn % 4 === 1))) return null
+  if (!s.trial && o === 2 && ((s.level <= 3 && s.turn % 2 === 1) || (s.level <= 32 && s.turn % 4 === 1)))
+    return null
   const choices = []
   for (const p of s.ports) {
     if (p.owner !== o || p.fleet < 2) continue
@@ -307,6 +365,7 @@ function objectiveValue(s, owner, t) {
   return t.id === goal.id ? 4 : Math.max(0, 3 - 4 * Math.abs(goal.x - t.x))
 }
 export function winner(s) {
+  if (s.trial) return trialStatus(s).result
   const a = totals(s, 1),
     b = totals(s, 2)
   if (!b.count || objective(s, 1)) return 1

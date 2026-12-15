@@ -1,4 +1,5 @@
 import { launchBrowser } from './browser.mjs'
+import { checkBeaconTrial } from './smoke-trial.mjs'
 import { readFile, mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -781,6 +782,7 @@ try {
   await checkExpedition()
   await checkCompactExpedition()
   await checkRecovery()
+  await checkBeaconTrial(open)
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
 

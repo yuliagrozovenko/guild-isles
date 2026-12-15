@@ -1,0 +1,76 @@
+dialog:has(.watch-order) {
+  padding: 16px;
+}
+dialog:has(.watch-order) p {
+  margin: 10px 0;
+  line-height: 1.3;
+}
+.trial .forecast[data-kind='danger'] {
+  background: #972b18;
+  color: #fff3ae;
+}
+@media (max-height: 460px), (max-width: 420px) {
+  .trial #i0 .forecast {
+    left: auto;
+    right: 42%;
+    top: clamp(4px, 100% - 45px, 10px);
+  }
+}
+dialog .trial-link,
+.watch-order {
+  color: #fff7db;
+  background: linear-gradient(115deg, #113e59, #196279);
+  border: 2px solid #d5a252;
+  box-shadow: inset 0 0 0 2px #113e59;
+}
+dialog .trial-link::before,
+dialog .trial-link::after {
+  content: '◆';
+  margin-inline: 6px;
+  font-size: 0.75em;
+  color: #ffe091;
+}
+.watch-order {
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+dialog .trial-note {
+  font-size: 14px;
+  color: #64472b;
+}
+.shield {
+  display: inline-block;
+  vertical-align: -0.2em;
+  width: 1em;
+  height: 1.15em;
+  margin: 0;
+  color: #ffe39a;
+}
+dialog .shield {
+  color: #956420;
+}
+.trial .home {
+  background: #104553;
+  animation: none;
+}
+.trial .home .shield {
+  display: block;
+  width: 1.02em;
+  height: 1.28em;
+  margin: auto;
+}
+.trial .island:not(.is1) .beacon-ray,
+.trial .island:not(.is1) .beacon-fire {
+  opacity: 0;
+  animation: none;
+}
+.trial .is1 .beacon-ray {
+  fill: #fff9b2;
+}
+.trial .is1 .signal {
+  color: #fff6a2;
+  outline: 2px solid #ffda64;
+}
+#turn.last-turn {
+  color: #a23221;
+}

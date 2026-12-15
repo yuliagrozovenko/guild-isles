@@ -1,4 +1,6 @@
 // Векторные детали лежат поверх атласа суши и двигаются независимо от меток.
+export const shield =
+  '<svg class="shield" viewBox="0 0 18 20" fill="currentColor" aria-hidden="true"><path d="M9 0 17 3v6q0 6-8 11Q1 15 1 9V3z"/><path d="M9 3v13q5-4 5-7V5z" fill="#176375"/></svg>'
 const harbor = `
   <path class="quay" d="M66 74l9 1 4 5m-6-4 4 8m-7-8 3 8"/>
   <g class="tender"><path fill="#81472f" d="M71 80h14l-2 4H74z"/><path fill="#fff0b0" d="M77 72v8h-5z"/><path fill="#fffce1" d="M78 71v9h5z"/></g>`

@@ -2,6 +2,7 @@ import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
 import { contract, win, LEGACY_LEVELS, LEVELS, chapterRange, chapter } from './campaign.js'
 import { makeSoundscape } from './sound.js'
+import { shield } from './port-art.js'
 export const $ = (id) => document.getElementById(id)
 export function button(id, text, cls = '') {
   return `<button data-act="${id}" class="${cls}">${text}</button>`
@@ -37,6 +38,7 @@ export async function session(options) {
     start,
     resume,
     finish,
+    finishTrial,
     menu,
     stages,
     shop,
@@ -133,6 +135,79 @@ export async function session(options) {
     modal.close()
     resultOpen = false
     sync()
+  }
+  function trialBrief() {
+    if (game.moving) return
+    show(
+      'Два маяка',
+      '<p class="watch-order">За шесть ходов зажгите два маяка и сохраните оба порта.</p>' +
+        '<p>◆ Оба маяка под вашим флагом сразу дают победу, даже на шестом ходу.</p>' +
+        `<p>${shield} Не отдавайте крепость и гавань. Знак ⚠ на маршруте означает потерю порта.</p>` +
+        '<p class="trial-note">Пропуск и верфь тоже тратят ход. Старт фиксирован. Без наград и записи в кампанию.</p>' +
+        button('begin', 'Начать испытание', 'primary') +
+        button('back', 'Назад'),
+      { begin: startTrial, back: () => menu() },
+      () => menu()
+    )
+    modal.querySelector('[data-act=begin]').focus({ preventScroll: true })
+  }
+  function startTrial() {
+    modal.close()
+    finished = resultOpen = false
+    started = true
+    // У испытания нет своего слота сохранения. Берём одну и ту же тему из главы «Три маяка».
+    scoreLevel = 33
+    game.startTrial()
+    sync(true)
+    $('i0').focus({ preventScroll: true })
+  }
+  function returnToCampaign() {
+    load(true)
+    $('menu').focus({ preventScroll: true })
+  }
+  function trialMenu() {
+    show(
+      'Два маяка',
+      '<p>Зажгите оба маяка за шесть ходов. Не отдавайте крепость и гавань.</p>' +
+        button('play', 'Продолжить', 'primary') +
+        button('retry', 'С начала испытания') +
+        button('campaign', 'Вернуться в кампанию') +
+        button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
+        button('audio', 'Музыка и эффекты') +
+        '<p class="trial-note">При выходе сохранится только партия кампании.</p>',
+      {
+        play: resume,
+        retry: startTrial,
+        campaign: returnToCampaign,
+        sound: () => {
+          mute()
+          trialMenu()
+        },
+        audio: () => audioSettings(),
+      },
+      resume
+    )
+    modal.querySelector('[data-act=play]').focus()
+  }
+  function finishTrial({ lost, lit, result }, turns) {
+    if (finished || !game.inTrial) return
+    finished = true
+    const won = result === 1
+    const reason = won
+      ? 'Крепость и гавань под вашей защитой.'
+      : lost
+        ? `${lost.label} потеряна. Попробуйте оставить больше кораблей дома.`
+        : 'За шесть ходов не удалось зажечь оба маяка одновременно.'
+    show(
+      won ? 'Оба маяка горят!' : lost ? 'Порт потерян' : 'Ходы закончились',
+      `<p class="watch-order">◆ Маяки ${lit}/2 · Ходов ${turns}/6</p><p>${reason}</p>` +
+        button('retry', 'Повторить испытание', 'primary') +
+        button('campaign', 'Вернуться в кампанию'),
+      { retry: startTrial, campaign: returnToCampaign },
+      returnToCampaign,
+      true
+    )
+    audio.play(won ? 'win' : 'loss')
   }
   function finish(stars, summary, achieved = false) {
     if (finished) return
@@ -314,6 +389,7 @@ export async function session(options) {
   }
   function menu(message = '') {
     if (!game || finished || pending) return
+    if (game.inTrial) return trialMenu()
     const who = sdk.service
       ? sdk.service + ' · ' + (sdk.authorized ? sdk.name || 'Вход выполнен' : 'Гость')
       : 'Прогресс на этом устройстве'
@@ -327,6 +403,9 @@ export async function session(options) {
       options.title,
       button('play', started ? 'Продолжить' : 'К игре', 'primary') +
         button('map', options.map) +
+        (game.moving
+          ? '<button disabled>Испытание доступно после хода</button>'
+          : button('trial', 'Испытание · Два маяка', 'trial-link')) +
         button('restart', 'Начать заново') +
         button('shop', options.shop) +
         button('help', 'Как играть') +
@@ -336,6 +415,7 @@ export async function session(options) {
       {
         play: resume,
         map: () => stages(),
+        trial: trialBrief,
         restart: () => load(),
         shop: () => shop(),
         sound: () => {
@@ -415,7 +495,11 @@ export async function session(options) {
   addEventListener('keydown', (e) => {
     audioUnlock(e)
     if (modal.open || !game || e.repeat || holds.size) return
-    if (e.key === 'Escape' || e.code === 'KeyP') menu()
+    if (e.key === 'Escape' || e.code === 'KeyP') {
+      // Не дать тому же Escape тут же закрыть только что открытый диалог.
+      e.preventDefault()
+      menu()
+    }
     if (e.code === 'KeyM') mute()
   })
   sdk = await connect(hold)

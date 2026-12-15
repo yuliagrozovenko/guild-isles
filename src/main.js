@@ -1,11 +1,12 @@
 import { chapter, LEGACY_LEVELS } from './campaign.js'
 import { expeditionTips } from './expedition.js'
-import { portArt, laneArt, portPulse } from './port-art.js'
+import { portArt, laneArt, portPulse, shield } from './port-art.js'
 import { routeCard } from './route-card.js'
 import { forecastCache } from './route-cache.js'
 import './style.css'
 import './expedition.css'
 import './route-card.css'
+import './trial.css'
 import { $, session } from './session.js'
 import {
   chapters,
@@ -13,6 +14,8 @@ import {
   rules,
   effects,
   archipelago,
+  beaconTrial,
+  trialStatus,
   snapshot,
   crew,
   routeReport,
@@ -90,28 +93,36 @@ function decorate(id, kind) {
     )
   }
 }
-function load(level, save) {
+function load(board) {
   animation?.cancel()
   for (const effect of flourishes) effect.cancel()
   $('ship').hidden = true
-  s = archipelago(level, save)
+  s = board
+  const { level } = s
   half = busy = inspecting = false
   press = release = null
   selected = s.turn === 1 ? 0 : undefined
-  $('bay').textContent = chapters[chapter(level)]
-  $('mission').textContent = `Этап ${level} · ${task(s)}`
-  $('turn').title = 'Звезда за скорость: победа не позже хода ' + (s.starTurns || 8)
-  sea.dataset.climate = String(chapter(level) % 4)
-  sea.classList.toggle('charted', level > LEGACY_LEVELS)
+  $('bay').textContent = s.trial ? 'Два маяка' : chapters[chapter(level)]
+  $('mission').textContent = s.trial ? 'Зажгите оба за 6 ходов' : `Этап ${level} · ${task(s)}`
+  $('turn').title = s.trial
+    ? 'Пропуск и верфь тоже расходуют ход'
+    : 'Звезда за скорость: победа не позже хода ' + (s.starTurns || 8)
+  sea.dataset.climate = s.trial ? '3' : String(chapter(level) % 4)
+  sea.classList.toggle('charted', s.trial || level > LEGACY_LEVELS)
+  sea.classList.toggle('trial', !!s.trial)
+  if (s.trial)
+    $('rule').innerHTML = `◆ Маяки <span id="lit"></span>/2 · ${shield} Сохраните крепость и гавань`
   land.innerHTML = s.ports
     .map(
       (p) =>
         `<button class="island" id="i${p.id}" data-id="${p.id}"><i style="background-position:${(p.kind % 2) * 100}% ${p.kind >= 2 ? 100 : 0}%"></i>${portArt(p)}<b class="flag"></b><span class="rate"></span><span class="forecast" aria-hidden="true" hidden></span>${
-          p.id === s.charter
-            ? '<span class="charter-mark" aria-hidden="true">★</span>'
-            : s.marks?.includes(p.id)
-              ? '<span class="charter-mark signal" aria-hidden="true">◆</span>'
-              : ''
+          p.home
+            ? '<span class="charter-mark home" aria-hidden="true">' + shield + '</span>'
+            : p.id === s.charter
+              ? '<span class="charter-mark" aria-hidden="true">★</span>'
+              : s.marks?.includes(p.id)
+                ? '<span class="charter-mark signal" aria-hidden="true">◆</span>'
+                : ''
         }</button>`
     )
     .join('')
@@ -172,8 +183,10 @@ function refresh() {
   $('ours').textContent = totals(s, 1).count
   $('theirs').textContent = totals(s, 2).count
   $('turn').textContent = Math.min(s.max, s.turn) + '/' + s.max
+  $('turn').classList.toggle('last-turn', !!s.trial && s.turn === s.max)
   const port = s.ports[selected]
   const counters = new Map()
+  let homeAtRisk = false
   const chain = s.mode === 'supply' ? supply(s, 1) : null
   for (const p of s.ports) {
     const el = $('i' + p.id)
@@ -195,10 +208,18 @@ function refresh() {
         }
         badge.dataset.kind = preview.counter ? 'counter' : preview.kind
         badge.textContent = (preview.counter ? '!' : symbol) + ' ' + preview.count
+        if (preview.loss) {
+          badge.dataset.kind = 'danger'
+          badge.textContent = '⚠'
+          outcome += '. ' + preview.loss + ' будет потеряна. Испытание проиграно'
+          homeAtRisk = true
+        }
         const route = lane(s, selected, p.id)
         if (route) outcome += '. ' + routeNames[route.kind]
       }
-      el.title = names[p.kind] + ' · ' + outcome
+      el.title = (p.label ?? names[p.kind]) + ' · ' + outcome
+    } else if (p.label) {
+      el.title = p.label
     } else {
       el.removeAttribute('title')
     }
@@ -218,7 +239,8 @@ function refresh() {
       'aria-label',
       (p.id === s.charter ? cargoNames[s.cargo] + '. ' : '') +
         (s.marks?.includes(p.id) ? (s.mode === 'supply' ? 'Порт снабжения. ' : 'Сигнальный маяк. ') : '') +
-        names[p.kind] +
+        (p.home ? 'Родной порт. ' : '') +
+        (p.label ?? names[p.kind]) +
         ', ' +
         ['нейтральный', 'ваш', 'соперника'][p.owner] +
         ', флот ' +
@@ -255,33 +277,41 @@ function refresh() {
   $('wait').disabled = busy
   $('inspect').disabled = busy || !port || !crew(port)
   $('inspect').setAttribute('aria-pressed', inspecting)
-  const weather = s.rule ? (s.mode ? rules[s.rule] : rules[s.rule] + ' · ' + effects[s.rule]) : ''
-  const terrain = [...new Set(Object.values(s.lanes || {}).map((route) => route.kind))]
-  const seaState = terrain.map((kind) =>
-    kind === 'shoal'
-      ? '≈ Мели ' + (s.turn % 2 === 1 ? 'открыты' : 'закрыты')
-      : kind === 'reef'
-        ? '△ Рифы'
-        : '→ Течение'
-  )
-  if (s.ports.some((p) => p.wall)) seaState.push('Стены +2')
-  $('rule').textContent = [
-    '★ ' + cargoNames[s.cargo] + ' · ' + cargoRules[s.cargo],
-    ...(s.mode === 'beacons'
-      ? ['Сигналы ' + s.marks.filter((id) => s.ports[id].owner === 1).length + '/' + s.signals]
-      : []),
-    ...seaState,
-    weather,
-  ]
-    .filter(Boolean)
-    .join('  /  ')
-  const hint = counters.size ? 'Порты с ! заберёт соперник' : 'Выберите порт по пунктиру'
+  if (s.trial) {
+    $('lit').textContent = trialStatus(s).lit
+  } else {
+    const weather = s.rule ? (s.mode ? rules[s.rule] : rules[s.rule] + ' · ' + effects[s.rule]) : ''
+    const terrain = [...new Set(Object.values(s.lanes || {}).map((route) => route.kind))]
+    const seaState = terrain.map((kind) =>
+      kind === 'shoal'
+        ? '≈ Мели ' + (s.turn % 2 === 1 ? 'открыты' : 'закрыты')
+        : kind === 'reef'
+          ? '△ Рифы'
+          : '→ Течение'
+    )
+    if (s.ports.some((p) => p.wall)) seaState.push('Стены +2')
+    $('rule').textContent = [
+      '★ ' + cargoNames[s.cargo] + ' · ' + cargoRules[s.cargo],
+      ...(s.mode === 'beacons'
+        ? ['Сигналы ' + s.marks.filter((id) => s.ports[id].owner === 1).length + '/' + s.signals]
+        : []),
+      ...seaState,
+      weather,
+    ]
+      .filter(Boolean)
+      .join('  /  ')
+  }
+  const hint = homeAtRisk
+    ? '⚠ Потеря родного порта'
+    : counters.size
+      ? 'Порты с ! заберёт соперник'
+      : 'Выберите порт по пунктиру'
   const msg =
     port && crew(port)
       ? `<strong>В поход · ${crew(port, half)}${passage(s, port) ? ' + ' + passage(s, port) : ''} ⚓</strong>${hint}`
       : port
         ? '<strong>Порт строит корабли</strong>Выберите другой порт или пропуск'
-        : '<strong>Ваш ход</strong>Выберите свой порт'
+        : `<strong>${s.trial && s.turn === s.max ? 'Последний ход' : 'Ваш ход'}</strong>Выберите свой порт`
   $('status').innerHTML = busy
     ? 'Флот в пути…'
     : inspecting
@@ -326,6 +356,10 @@ function end() {
   const won = winner(s)
   if (!won) return false
   const turns = Math.min(s.max, s.turn)
+  if (s.trial) {
+    app.finishTrial(trialStatus(s), turns)
+    return true
+  }
   const score = won === 1 ? 1 + Number(turns <= (s.starTurns || 8)) + Number(s.ports[0].owner === 1) : 0
   const seal = s.ports[s.charter].owner === 1
   app.finish(
@@ -365,8 +399,10 @@ async function turn(a) {
     tide(s)
     if (end()) return
     half = busy = false
-    app.data.run = snapshot(s)
-    app.save()
+    if (!s.trial) {
+      app.data.run = snapshot(s)
+      app.save()
+    }
     refresh()
     for (const p of s.ports) if (p.fleet > amount[p.id]) decorate(p.id, 'tide')
   } catch (err) {
@@ -379,7 +415,8 @@ function inspectPort(to) {
   const atTurn = s.turn
   let sendHalf = half
   const label = (id) =>
-    names[board.ports[id].kind] + (id === board.charter ? ' ★' : board.marks?.includes(id) ? ' ◆' : '')
+    (board.ports[id].label ?? names[board.ports[id].kind]) +
+    (id === board.charter ? ' ★' : board.marks?.includes(id) ? ' ◆' : '')
   const show = (focus = 'discard') => {
     const report = routeReport(board, from, to, sendHalf, previews.read(board, from, to, sendHalf))
     if (!report) return
@@ -484,7 +521,14 @@ $('wait').onclick = () => turn(null)
 $('build').onclick = () => turn({ from: selected, build: true })
 new ResizeObserver(layout).observe(sea)
 app.attach({
-  load,
+  load: (level, save) => load(archipelago(level, save)),
+  startTrial: () => load(beaconTrial()),
+  get inTrial() {
+    return s.trial
+  },
+  get moving() {
+    return busy
+  },
   refresh,
   focus(on) {
     if (!on) press = release = null
