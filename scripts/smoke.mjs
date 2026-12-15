@@ -79,9 +79,46 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
   await page.waitForSelector('#i0')
   return page
 }
+
+async function watchVoyage(page) {
+  await page.evaluate(() => {
+    const ship = document.querySelector('#ship')
+    window.shipDepartures = 0
+    new MutationObserver((changes) => {
+      for (const change of changes) if (change.oldValue !== null) window.shipDepartures++
+    }).observe(ship, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true })
+  })
+}
+async function checkMapControls() {
+  const page = await open('web', {
+    viewport: { width: 320, height: 568 },
+    seed: { ...fresh(), level: 80, stars: Array(79).fill(3) },
+  })
+  await watchVoyage(page)
+  assert.equal(await page.locator('#sea').evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
+  await page.tap('#half')
+  await page.focus('#menu')
+  await page.keyboard.press('Tab')
+  await page.waitForSelector('#i0:focus-visible')
+  assert.equal(await page.getAttribute('#i0', 'aria-pressed'), 'true')
+  await page.keyboard.press('Space')
+  assert.equal(await page.getAttribute('#i0', 'aria-pressed'), 'false')
+  assert.equal(await page.getAttribute('#half', 'aria-pressed'), 'false')
+  assert.equal(await page.locator('.forecast:visible').count(), 0)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.waitForSelector('#i1.available:focus-visible')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('#turn').textContent === '2/22')
+  assert.equal(await page.evaluate(() => window.shipDepartures), 0)
+  assert.equal(await page.locator('.island[aria-pressed=true]').count(), 0)
+  await page.close()
+}
+
 const act = (name) => '[data-act="' + name + '"]'
 try {
   await mkdir('release/screens', { recursive: true })
+  await checkMapControls()
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
 
@@ -134,6 +171,26 @@ try {
     })
     assert.ok(clear, 'Прогноз не должен перекрывать золотую звезду: ' + width + '×' + height)
   }
+  // На маленьком экране края меток выступают за круглую кнопку порта.
+  for (const selector of ['.forecast:not([hidden])', '.charter-mark']) {
+    const targets = await late.locator(selector).evaluateAll((nodes) =>
+      nodes.every((node) => {
+        const { x, y, width, height } = node.getBoundingClientRect()
+        return [0.15, 0.85].every(
+          (f) =>
+            document.elementFromPoint(x + width * f, y + height / 2)?.closest('button') ===
+            node.closest('button')
+        )
+      })
+    )
+    assert.ok(targets, 'Края метки должны выбирать её порт: ' + selector)
+  }
+  await late.emulateMedia({ reducedMotion: 'no-preference' })
+  await watchVoyage(late)
+  const badge = await late.locator('#i1 .forecast').boundingBox()
+  await late.mouse.click(badge.x + badge.width * 0.15, badge.y + badge.height / 2)
+  await late.waitForFunction(() => document.querySelector('#turn').textContent === '2/22')
+  assert.ok(await late.evaluate(() => window.shipDepartures > 0))
   await late.close()
   console.log('Offline and web builds OK')
   for (const [mode, client] of [

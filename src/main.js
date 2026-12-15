@@ -36,11 +36,12 @@ const options = {
   skinLabel: 'Цвет вашей гильдии',
   skins: ['Бирюза', 'Сапфир', 'Аметист', 'Малахит', 'Флаг адмирала'],
   colors: ['#009893', '#266ada', '#974db4', '#238a42', '#c17b11'],
-  help: '<p>Золотая звезда отмечает особый порт. Его бонус действует у текущего владельца. Победите, удерживая особый порт, и получите печать и 20 монет. Награду можно взять один раз на каждом этапе.</p><p>Займите большинство портов или вытесните соперника. Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны.</p><p>Выберите свой порт, затем соседний по пунктиру. В режиме «Весь флот» в порту останется один корабль. Можно отправить половину флота. Свой порт получит подкрепление, в чужом силы вычитаются. Для захвата нужно численное преимущество.</p><p>Значок над соседним портом показывает результат сразу после прибытия, до ответа соперника. ✓ — захват, ↑ — подкрепление: число показывает, сколько кораблей останется в порту. ✕ — сколько кораблей не хватает для захвата. Нажмите «Весь флот», чтобы сравнить с отправкой половины.</p><p>После ответного хода каждый ваш порт строит указанное число кораблей. Обычная верфь стоит 4 корабля и даёт ещё один за ход. При пропуске соперник ходит как обычно.</p><p>После 22 ходов решает число портов, затем размер флота. При равенстве побеждает соперник. Бонусные звёзды дают за победу за 8 ходов и сохранение крепости.</p>',
+  help: '<p>Золотая звезда отмечает особый порт. Его бонус действует у текущего владельца. Победите, удерживая особый порт, и получите печать и 20 монет. Награду можно взять один раз на каждом этапе.</p><p>Займите большинство портов или вытесните соперника. Ваши порты отмечены цветом гильдии, соперник играет красными. Коричневые порты свободны.</p><p>Выберите свой порт, затем соседний по пунктиру. Можно нажать прямо на метку нужного порта. Повторный выбор исходного порта отменяет выделение. На клавиатуре переходите между кнопками клавишей Tab, для выбора используйте Enter или пробел. В режиме «Весь флот» в порту останется один корабль. Можно отправить половину флота. Свой порт получит подкрепление, в чужом силы вычитаются. Для захвата нужно численное преимущество.</p><p>Значок над соседним портом показывает результат сразу после прибытия, до ответа соперника. ✓ — захват, ↑ — подкрепление: число показывает, сколько кораблей останется в порту. ✕ — сколько кораблей не хватает для захвата. Нажмите «Весь флот», чтобы сравнить с отправкой половины.</p><p>После ответного хода каждый ваш порт строит указанное число кораблей. Обычная верфь стоит 4 корабля и даёт ещё один за ход. При пропуске соперник ходит как обычно.</p><p>После 22 ходов решает число портов, затем размер флота. При равенстве побеждает соперник. Бонусные звёзды дают за победу за 8 ходов и сохранение крепости.</p>',
 }
 const app = await session(options)
 let s, selected, half, busy, animation
 const sea = $('sea')
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 function load(level, save) {
   animation?.cancel()
   $('ship').hidden = true
@@ -113,6 +114,8 @@ function refresh() {
       el.removeAttribute('title')
     }
     el.className = 'island is' + p.owner + (selected === p.id ? ' selected' : preview ? ' available' : '')
+    if (p.owner === 1 && !preview) el.setAttribute('aria-pressed', !busy && selected === p.id)
+    else el.removeAttribute('aria-pressed')
     el.classList.toggle('yard', p.built)
     el.querySelector('b').textContent = p.fleet
     el.querySelector('.rate').textContent = '+' + production(s, p)
@@ -154,6 +157,10 @@ function refresh() {
 }
 async function cross(o, a) {
   if (!a || a.build) return
+  if (!reducedMotion.matches) await sail(o, a)
+  app.beep(o === 1 ? 74 : 55, 0.22, 'triangle', 0.11)
+}
+async function sail(o, a) {
   const ship = $('ship')
   ship.hidden = false
   ship.style.color = o === 1 ? 'var(--us)' : 'var(--red)'
@@ -173,14 +180,13 @@ async function cross(o, a) {
       point(a.to),
     ],
     {
-      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 20 : 460,
+      duration: 460,
       easing: 'ease-in-out',
     }
   )
   if (!app.active) animation.pause()
   await animation.finished
   ship.hidden = true
-  app.beep(o === 1 ? 74 : 55, 0.22, 'triangle', 0.11)
 }
 function end() {
   const won = winner(s)
@@ -206,7 +212,7 @@ async function turn(a) {
       await cross(o, action)
       if (current !== s) return
       if (!move(s, o, action)) break
-      if (action && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (action && !reducedMotion.matches) {
         const el = $('i' + (action.to ?? action.from))
         el.querySelector('i').animate([{ scale: 1 }, { scale: 1.16 }, { scale: 1 }], { duration: 420 })
         el.querySelector('b').animate(
@@ -238,6 +244,7 @@ $('land').onclick = (e) => {
     port = s.ports[selected]
   if (selected === p.id) {
     selected = undefined
+    half = false
     refresh()
     return
   }
