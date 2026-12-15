@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { archipelago, move, tide, choose, production, totals, winner, snapshot } from '../src/game.js'
+import {
+  archipelago,
+  move,
+  tide,
+  choose,
+  production,
+  totals,
+  winner,
+  snapshot,
+  previewRoute,
+} from '../src/game.js'
 import { LEVELS } from '../src/campaign.js'
 
 function* actions(s) {
@@ -103,8 +113,7 @@ test('marked ports change production, construction or shipping for the current o
   }
 })
 
-test('route preview includes charter and wind but not the following tide or rival turn', async () => {
-  const { previewRoute } = await import('../src/game.js')
+test('arrival count includes charter and wind but not the following tide or rival turn', () => {
   const s = archipelago(11)
   s.turn = 3
   const p = s.ports[s.charter]
@@ -129,8 +138,7 @@ test('route preview includes charter and wind but not the following tide or riva
   assert.equal(previewRoute(s, p.id, q.id, false), null)
 })
 
-test('preview agrees with the actual arrival for both sizes of fleet on all maps', async () => {
-  const { previewRoute } = await import('../src/game.js')
+test('preview agrees with the actual arrival for both sizes of fleet on all maps', () => {
   for (let level = 1; level <= LEVELS; level++) {
     const s = archipelago(level)
     for (const to of s.ports[0].adj) {
@@ -146,4 +154,57 @@ test('preview agrees with the actual arrival for both sizes of fleet on all maps
       }
     }
   }
+})
+
+test('a half fleet loses the charter to the reply, unless the arrival already wins', () => {
+  const s = archipelago(42)
+  assert.ok(move(s, 1, { from: 0, to: 2 }))
+  assert.ok(move(s, 2, choose(s)))
+  tide(s)
+  const before = structuredClone(s)
+  assert.deepEqual(previewRoute(s, 2, s.charter, true), {
+    kind: 'capture',
+    count: 2,
+    counter: { from: 5, count: 3 },
+  })
+  assert.deepEqual(previewRoute(s, 2, s.charter), { kind: 'capture', count: 8 })
+  assert.deepEqual(s, before)
+
+  // При большинстве партия кончается сразу, хотя у соперника хватает кораблей.
+  s.ports[1].owner = s.ports[3].owner = 1
+  s.ports[3].fleet = 8
+  assert.equal(totals(s, 1).count, s.goal - 1)
+  assert.deepEqual(previewRoute(s, 2, s.charter, true), { kind: 'capture', count: 2 })
+  assert.ok(move(s, 1, { from: 2, to: s.charter, half: true }))
+  assert.equal(winner(s), 1)
+  assert.equal(choose(s).to, s.charter)
+})
+
+test('warnings match actual counterattacks on captures and reinforcements across the campaign', () => {
+  const warned = new Set()
+  for (let level = 1; level <= LEVELS; level++) {
+    const s = archipelago(level)
+    while (!winner(s)) {
+      const before = snapshot(s)
+      for (const a of actions(s)) {
+        if (!a || a.build) continue
+        const preview = previewRoute(s, a.from, a.to, a.half)
+        const next = archipelago(level, before)
+        assert.ok(move(next, 1, a))
+        const target = next.ports[a.to]
+        const ours = target.owner === 1
+        const reply = winner(next) ? null : choose(next)
+        assert.ok(move(next, 2, reply))
+        if (ours && target.owner === 2) {
+          assert.deepEqual(preview.counter, { from: reply.from, count: target.fleet })
+          warned.add(preview.kind)
+        } else assert.equal(preview.counter, undefined)
+      }
+      assert.deepEqual(snapshot(s), before)
+      assert.ok(move(s, 1, choose(s, 1)))
+      if (!winner(s)) assert.ok(move(s, 2, choose(s)))
+      if (!winner(s)) tide(s)
+    }
+  }
+  assert.deepEqual(warned, new Set(['capture', 'aid']))
 })

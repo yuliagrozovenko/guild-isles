@@ -180,11 +180,56 @@ async function checkMapControls() {
   await page.close()
 }
 
+async function checkCounterattack() {
+  const page = await open('web', {
+    viewport: { width: 320, height: 568 },
+    seed: { ...fresh(), level: 42, stars: Array(41).fill(3) },
+  })
+  await page.tap('#i2')
+  await page.waitForFunction(() => document.querySelector('#turn').textContent === '2/22')
+  await page.tap('#i2')
+  assert.equal(await page.textContent('#i4 .forecast'), '✓ 8')
+  await page.tap('#half')
+  assert.equal(await page.textContent('#i4 .forecast'), '! 2')
+  assert.match(await page.getAttribute('#i4', 'aria-label'), /Соперник заберёт порт.*останется 3/)
+  assert.match(await page.textContent('#status'), /Порты с !/)
+  const route = page.locator('#l4-5.counter')
+  assert.equal(await route.count(), 1)
+  assert.equal(await route.evaluate((el) => el.getAnimations().length), 0)
+  await page.setViewportSize({ width: 320, height: 320 })
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  )
+  const warning = await page.locator('#i4 .forecast').boundingBox()
+  const star = await page.locator('#i4 .charter-mark').boundingBox()
+  const above = await page.locator('#i3 .flag').boundingBox()
+  assert.ok(warning.x + warning.width < star.x, 'Предупреждение закрывает звезду')
+  assert.ok(above.y + above.height < warning.y, 'Предупреждение закрывает флот соседнего порта')
+  const footer = await page.locator('footer').boundingBox()
+  assert.ok(footer.x >= 0 && footer.x + footer.width <= 320 && footer.y + footer.height <= 320)
+  await page.setViewportSize({ width: 568, height: 320 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  assert.deepEqual(
+    await route.evaluate((el) => el.getAnimations().map((a) => a.effect.getTiming().direction)),
+    ['reverse']
+  )
+  await page.tap('#half')
+  assert.equal(await route.count(), 0)
+  assert.doesNotMatch(await page.getAttribute('#i4', 'aria-label'), /заберёт порт/)
+  await page.tap('#half')
+  await page.tap('#i4 .forecast')
+  await page.waitForFunction(() => document.querySelector('#turn').textContent === '3/22')
+  assert.equal(await page.textContent('#i4.is2 .flag'), '5') // Три после ответа плюс два при пополнении.
+  assert.equal(await page.locator('#routes .counter').count(), 0)
+  await page.close()
+}
+
 const act = (name) => '[data-act="' + name + '"]'
 try {
   await mkdir('release/screens', { recursive: true })
   await checkSafeArea()
   await checkMapControls()
+  await checkCounterattack()
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
 

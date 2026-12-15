@@ -143,15 +143,19 @@ export function arrival(owner, target, power) {
   if (power > target.fleet) return { owner, fleet: Math.min(99, power - target.fleet) }
   return { owner: target.owner, fleet: target.fleet - power }
 }
-// Показываем результат прибытия до ответного хода и прилива.
-// При равенстве порт остаётся у защитника: для захвата не хватает одного.
+// Число на метке относится к прибытию. Ответ проверяем до прилива на копии:
+// одной лишь близости сильного флота недостаточно, он может пойти в другой порт.
 export function previewRoute(s, from, to, half = false) {
-  const p = s.ports[from],
-    q = s.ports[to]
-  if (p?.owner !== 1 || !q || !p.adj.includes(to) || !crew(p)) return null
-  const result = arrival(1, q, crew(p, half) + passage(s, p))
-  if (result.owner !== 1) return { kind: 'short', count: result.fleet + 1 }
-  return { kind: q.owner === 1 ? 'aid' : 'capture', count: result.fleet }
+  if (!s.ports[from]?.adj.includes(to)) return null
+  const trial = { ...s, ports: s.ports.map((p) => ({ ...p })) }
+  if (!move(trial, 1, { from, to, half })) return null
+  const target = trial.ports[to]
+  if (target.owner !== 1) return { kind: 'short', count: target.fleet + 1 }
+  const preview = { kind: s.ports[to].owner === 1 ? 'aid' : 'capture', count: target.fleet }
+  const reply = winner(trial) ? null : choose(trial)
+  if (reply?.to === to && move(trial, 2, reply) && target.owner === 2)
+    preview.counter = { from: reply.from, count: target.fleet }
+  return preview
 }
 export function move(s, owner, a) {
   if (!a) return true
