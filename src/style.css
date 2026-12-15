@@ -22,12 +22,18 @@
   --us: #009f9b;
   --red: #cf3e30;
   --paper: linear-gradient(180deg, #fff8dc, #ffe9b7);
+  --safe-top: max(var(--inset-top, 0px), env(safe-area-inset-top, 0px));
+  --safe-right: max(var(--inset-right, 0px), env(safe-area-inset-right, 0px));
+  --safe-bottom: max(var(--inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --safe-left: max(var(--inset-left, 0px), env(safe-area-inset-left, 0px));
 }
 #game {
   background: center/cover url(./art/sea.webp);
   display: grid;
   grid-template-rows: auto 1fr auto auto;
-  padding: clamp(8px, 2vh, 20px) 2vw;
+  --edge: clamp(8px, 2vh, 20px);
+  padding: max(var(--edge), var(--safe-top)) max(2vw, var(--safe-right)) max(var(--edge), var(--safe-bottom))
+    max(2vw, var(--safe-left));
   place-items: center;
 }
 header,
@@ -52,6 +58,7 @@ footer {
   border-radius: 20px;
 }
 header {
+  padding-top: 12px;
   width: 100%;
   gap: 0;
 }
@@ -456,9 +463,6 @@ footer {
   border-radius: var(--radius);
   padding: 0.5em;
 }
-header {
-  padding-top: max(var(--inset-top, 0px), env(safe-area-inset-top), 12px);
-}
 
 .forecast {
   position: absolute;
@@ -495,6 +499,12 @@ header {
   width: 1.38em;
   line-height: 1.28;
   animation: beacon 2s alternate infinite;
+}
+@media (max-width: 355px) and (orientation: portrait) {
+  /* На коротком поле оставляем место для прогноза из двух цифр. */
+  .charter-mark {
+    right: max(-12%, 7% - var(--safe-top) - var(--safe-bottom));
+  }
 }
 @media (max-height: 460px) and (orientation: landscape) {
   .charter-mark {

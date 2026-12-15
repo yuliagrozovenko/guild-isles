@@ -94,6 +94,18 @@ export async function yandex(window, paid, pause) {
 
 export async function vk(bridge, query, pause) {
   const platform = basic()
+  // Первая конфигурация может прийти до ответа на VKWebAppInit.
+  bridge.subscribe(({ detail }) => {
+    if (
+      (detail.type === 'VKWebAppUpdateConfig' || detail.type === 'VKWebAppUpdateInsets') &&
+      detail.data?.insets
+    )
+      for (const k of ['top', 'right', 'bottom', 'left']) {
+        const n = detail.data.insets[k]
+        if (Number.isFinite(n) && n >= 0 && n <= 160)
+          document.documentElement.style.setProperty('--inset-' + k, n + 'px')
+      }
+  })
   await limit(bridge.send('VKWebAppInit'))
   let launch = {}
   if (!query.get('vk_user_id') || (!query.get('sign') && import.meta.env?.MODE === 'vk-paid')) {
@@ -121,12 +133,6 @@ export async function vk(bridge, query, pause) {
     return true
   }
   bridge.subscribe(({ detail }) => {
-    if (detail.type === 'VKWebAppUpdateConfig' && detail.data?.insets)
-      for (const k of ['top', 'right', 'bottom', 'left']) {
-        const n = detail.data.insets[k]
-        if (Number.isFinite(n) && n >= 0 && n <= 160)
-          document.documentElement.style.setProperty('--inset-' + k, n + 'px')
-      }
     if (detail.type === 'VKWebAppViewHide') pause('sdk', true)
     if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
   })

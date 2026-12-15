@@ -6,7 +6,10 @@ import { fresh } from '../src/campaign.js'
 
 const browser = await launchBrowser()
 const errors = []
-async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null, client = 'ok' } = {}) {
+async function open(
+  mode,
+  { viewport = { width: 1280, height: 720 }, seed = null, client = 'ok', initialInsets = null } = {}
+) {
   const page = await browser.newPage({ viewport, hasTouch: true, reducedMotion: 'reduce' })
   page.setDefaultTimeout(16000)
   page.on('pageerror', (e) => errors.push(mode + ' ' + e.message))
@@ -21,12 +24,14 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
     : unzipSync(await readFile('release/' + mode + '.zip'))
   if (!offline) assert.ok('index.html' in zip)
   if (mode === 'vk')
-    await page.addInitScript(() => {
+    await page.addInitScript((insets) => {
       window.vkCalls = []
       window.addEventListener('message', (e) => {
         const { handler, params, type } = e.data
         if (type !== 'vk-connect') return
         window.vkCalls.push(handler)
+        if (handler === 'VKWebAppInit' && insets)
+          window.postMessage({ type: 'VKWebAppUpdateConfig', data: { insets } }, '*')
         window.postMessage(
           {
             type: handler + 'Result',
@@ -35,7 +40,7 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
           '*'
         )
       })
-    })
+    }, initialInsets)
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     const file = url.pathname.slice(1)
@@ -80,6 +85,66 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
   return page
 }
 
+async function checkSafeArea() {
+  const portrait = { top: 44, right: 0, bottom: 34, left: 0 }
+  const landscape = { top: 0, right: 44, bottom: 21, left: 44 }
+  const page = await open('vk', {
+    client: 'vk',
+    viewport: { width: 320, height: 568 },
+    initialInsets: portrait,
+  })
+  async function check(insets) {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    )
+    const outside = await page.evaluate(
+      ({ top, right, bottom, left }) =>
+        [...document.querySelectorAll('#menu, #actions button, .island, footer, dialog[open]')]
+          .filter((el) => {
+            const r = el.getBoundingClientRect()
+            return (
+              r.left < left - 0.5 ||
+              r.top < top - 0.5 ||
+              r.right > innerWidth - right + 0.5 ||
+              r.bottom > innerHeight - bottom + 0.5
+            )
+          })
+          .map((el) => el.id || el.tagName),
+      insets
+    )
+    assert.deepEqual(outside, [], 'Элементы за безопасной областью: ' + outside.join(', '))
+  }
+  async function rotate(width, height, type, insets) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(({ type, insets }) => window.postMessage({ type, data: { insets } }, '*'), {
+      type,
+      insets,
+    })
+    await page.waitForFunction(
+      (left) => document.documentElement.style.getPropertyValue('--inset-left') === left + 'px',
+      insets.left
+    )
+    await check(insets)
+  }
+  await check(portrait)
+  const forecast = await page.locator('#i1 .forecast').boundingBox()
+  const star = await page.locator('#i1 .charter-mark').boundingBox()
+  assert.ok(forecast.x + forecast.width < star.x, 'Метки не должны перекрываться при уменьшении поля')
+  await page.tap('#menu')
+  await check(portrait)
+  await rotate(568, 320, 'VKWebAppUpdateInsets', landscape)
+  await page.tap('[data-act=play]')
+  await page.tap('#half')
+  assert.equal(await page.getAttribute('#half', 'aria-pressed'), 'true')
+  await page.tap('#i1')
+  await page.waitForFunction(() => document.querySelector('#turn').textContent === '2/22')
+  await page.tap('#menu')
+  await rotate(360, 640, 'VKWebAppUpdateConfig', portrait)
+  await page.tap('[data-act=play]')
+  assert.equal(await page.textContent('#turn'), '2/22')
+  await page.close()
+}
+
 async function watchVoyage(page) {
   await page.evaluate(() => {
     const ship = document.querySelector('#ship')
@@ -118,6 +183,7 @@ async function checkMapControls() {
 const act = (name) => '[data-act="' + name + '"]'
 try {
   await mkdir('release/screens', { recursive: true })
+  await checkSafeArea()
   await checkMapControls()
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
