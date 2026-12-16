@@ -158,6 +158,11 @@ try {
       const click = (key) => p.click('[data-act="' + key + '"]')
       const shop = async () => {
         await p.waitForSelector('#i0')
+        if (!web) {
+          const start = p.locator('[data-act=play]')
+          assert.match(await start.textContent(), /^(Начать игру|Продолжить)$/)
+          await start.click()
+        }
         await p.click('#menu')
         await click('shop')
       }

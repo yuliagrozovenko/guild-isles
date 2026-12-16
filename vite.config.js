@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => ({
           .replace(
             '<link rel="icon" href="data:," />',
             mode === 'site'
-              ? '<meta name="referrer" content="no-referrer"><meta name="description" content="Пошаговая морская стратегия. Пройдите 500 островных карт или зажгите два маяка за шесть ходов."><meta property="og:title" content="Острова гильдий"><meta property="og:image" content="./cover.png"><link rel="icon" href="./icon.png">'
+              ? '<meta name="referrer" content="no-referrer"><meta name="description" content="Пошаговая морская стратегия. Пройдите 500 островных карт или зажгите два маяка за шесть ходов."><meta property="og:title" content="Острова гильдий"><meta property="og:type" content="website"><meta property="og:locale" content="ru_RU"><meta property="og:description" content="Ведите флот через рифы и перехватите путь к маякам!"><meta property="og:image" content="./social.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Остров с маяком на бирюзовой воде"><link rel="icon" sizes="32x32" href="./favicon.png"><link rel="apple-touch-icon" href="./icon.png">'
               : '<link rel="icon" href="data:," />'
           )
       },

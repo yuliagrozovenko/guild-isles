@@ -38,8 +38,13 @@ for (const mode of [
     continue
   }
   if (mode === 'site')
-    for (const name of ['icon.png', 'cover.png'])
-      await writeFile(dir + '/' + name, await readFile('promo/' + name))
+    for (const [name, asset] of [
+      ['icon.png', 'icon.png'],
+      ['cover.png', 'cover.png'],
+      ['social.png', 'social.png'],
+      ['favicon.png', 'vk/favicon-32.png'],
+    ])
+      await writeFile(dir + '/' + name, await readFile('promo/' + asset))
   await writeFile(dir + '/licenses.txt', notice)
   const data = {}
   for (const entry of (await readdir(dir, { recursive: true, withFileTypes: true })).filter((f) =>

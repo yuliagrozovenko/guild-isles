@@ -25,13 +25,18 @@ export function application(env, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     const json = (data) => res.end(JSON.stringify(data))
     try {
-      if (route === '/shop' && req.method === 'GET' && env.WEB_ENABLE === '1') {
+      if (
+        ['/shop', '/terms', '/privacy', '/support'].includes(route) &&
+        ['GET', 'HEAD'].includes(req.method) &&
+        env.WEB_ENABLE === '1'
+      ) {
         res.setHeader(
           'Content-Security-Policy',
           "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
         )
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
-        return res.end(shopPage(env))
+        res.setHeader('Referrer-Policy', 'no-referrer')
+        return res.end(shopPage(env, route))
       }
       if (ok) {
         check(req.method === 'GET' && query && req.url.split('?').length === 2, 405)

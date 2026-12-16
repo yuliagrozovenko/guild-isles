@@ -16,3 +16,6 @@ promo/**/*.mp4
 *.aab
 *.idsig
 android/local.properties
+
+/publication/
+__pycache__/

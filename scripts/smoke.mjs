@@ -153,6 +153,13 @@ async function open(
   })
   await page.goto('https://test.invalid/index.html?vk_user_id=23&vk_client=' + client)
   await page.waitForSelector('#i0')
+  if (mode === 'vk') {
+    const play = page.locator('[data-act=play]')
+    assert.equal(await play.textContent(), 'Начать игру')
+    assert.ok(await page.locator('dialog').evaluate((n) => n.scrollWidth <= n.clientWidth + 1))
+    await play.click()
+    await page.waitForSelector('dialog', { state: 'hidden' })
+  }
   return page
 }
 
@@ -422,6 +429,32 @@ async function checkAudio() {
   assert.equal((await sampleState()).contexts, 1)
   assert.equal((await sampleState()).loops, 1)
 
+  const timeline = () =>
+    page.evaluate(() => window.calls.filter((c) => ['ready', 'start', 'stop'].includes(c)))
+  const signal = (key) => page.evaluate((key) => window.dispatchEvent(new Event(key)), key)
+  assert.deepEqual(await timeline(), ['ready', 'start'])
+  await signal('blur')
+  await signal('blur')
+  await silence()
+  await page.evaluate(() => window.events.game_api_pause())
+  await signal('focus')
+  await silence()
+  assert.deepEqual(await timeline(), ['ready', 'start', 'stop'])
+  await page.evaluate(() => window.events.game_api_resume())
+  await signal('focus')
+  assert.deepEqual(await timeline(), ['ready', 'start', 'stop', 'start'])
+  await page.tap('#menu')
+  await signal('blur')
+  await signal('focus')
+  await silence()
+  assert.deepEqual(await timeline(), ['ready', 'start', 'stop', 'start', 'stop'])
+  await page.tap(act('play'))
+  await signal('blur')
+  await page.evaluate(() => window.events.game_api_resume())
+  await silence()
+  await signal('focus')
+  assert.deepEqual(await timeline(), ['ready', 'start', 'stop', 'start', 'stop', 'start', 'stop', 'start'])
+  console.log('Yandex: ready before gameplay, independent focus, SDK and manual holds OK')
   await page.tap('#inspect')
   await page.tap('#i1')
   await page.tap(act('split'))
@@ -863,6 +896,17 @@ try {
   assert.ok(await late.evaluate(() => window.shipDepartures > 0))
   await late.close()
   console.log('Offline and web builds OK')
+  for (const client of ['vk', 'ok']) {
+    const returning = await open('vk', { client, viewport: { width: 360, height: 640 } })
+    await returning.tap('#half')
+    await returning.tap('#i1')
+    await returning.getByRole('status', { name: 'Ход 2/22', exact: true }).waitFor()
+    await returning.reload()
+    await returning.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await returning.getByRole('status', { name: 'Ход 2/22', exact: true }).waitFor()
+    await returning.close()
+  }
+  console.log('Social launch: start, turn and resume in both networks OK')
   for (const [mode, client] of [
     ['vk', 'vk'],
     ['vk', 'ok'],
@@ -907,7 +951,8 @@ try {
         calls.filter((x) => x === 'language' || x.startsWith('locale:') || x === 'ready'),
         ['language', 'locale:ru', 'ready']
       )
-      assert.ok(!calls.includes('start') || calls.indexOf('language') < calls.indexOf('start'))
+      assert.ok(calls.indexOf('language') < calls.indexOf('ready'))
+      assert.ok(calls.indexOf('ready') < calls.indexOf('start'))
       assert.equal(calls.includes('payments'), mode !== 'yandex-ads')
     }
     await p.waitForFunction(() => document.querySelector('dialog p')?.textContent.startsWith('40 '))

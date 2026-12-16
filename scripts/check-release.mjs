@@ -48,6 +48,13 @@ for (const line of manifest.trim().split(/\r?\n/)) {
       if (path !== 'package.json') assert.deepEqual(Buffer.from(bytes), await readFile(path), path)
     continue
   }
+  if (name === 'site.zip') {
+    const html = Buffer.from(files['index.html']).toString('utf8')
+    for (const file of ['social.png', 'favicon.png', 'icon.png']) {
+      assert.ok(html.includes('./' + file))
+      assert.ok(files[file]?.length)
+    }
+  }
   if (name.startsWith('yandex')) {
     const paths = Object.keys(files)
     assert.equal(paths.filter((p) => p.toLowerCase() === 'index.html').length, 1, name)

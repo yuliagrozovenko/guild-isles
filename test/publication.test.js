@@ -1,3 +1,4 @@
+import { application } from '../server/http.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, createHmac } from 'node:crypto'
@@ -174,4 +175,37 @@ test('Робокасса: стоп продаж не отменяет поздн
   assert.equal(confirm('79.00'), 'OK' + InvId)
   assert.deepEqual(s.api('state', {}, p.token).owned, [])
   assert.equal(s.api('state', {}, p.token).history[0].status, 'refunded')
+})
+
+test('Сайт: публичные страницы доступны без входа, не раскрывают ключи и не включают продажи', async (t) => {
+  const srv = application({
+    ...base,
+    SHOP_SELLER: '<Проверка>',
+    SHOP_SUPPORT: 'Канал поддержки',
+    SHOP_PRIVACY: 'Правила данных',
+    SHOP_TERMS: 'Условия сервиса',
+    SECRET: 'only-for-private-test',
+  })
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve))
+  t.after(() => srv.close())
+  for (const [path, text] of [
+    ['shop', 'Магазин сайта'],
+    ['privacy', 'Правила данных'],
+    ['terms', 'Условия сервиса'],
+    ['support', 'Канал поддержки'],
+  ]) {
+    const url = 'http://127.0.0.1:' + srv.address().port + '/' + path
+    const response = await fetch(url + '?ignored=private-param')
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(response.headers.has('set-cookie'), false)
+    const html = await response.text()
+    assert.ok(html.includes(text))
+    assert.match(html, /&lt;Проверка&gt;/)
+    assert.match(html, /продажи на сайте выключены/)
+    assert.doesNotMatch(html, /only-for-private-test|private-param|<Проверка>/)
+    const head = await fetch(url, { method: 'HEAD' })
+    assert.equal(head.status, 200)
+    assert.equal(await head.text(), '')
+  }
 })

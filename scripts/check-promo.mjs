@@ -22,6 +22,12 @@ const draft = await readFile('docs/PUBLISHING.md', 'utf8')
 for (const field of ['name', 'short', 'seo', 'about', 'how', 'keywords'])
   assert.ok(draft.includes(card[field]), field)
 for (const [file, w, h] of [
+  ['social.png', 1200, 630],
+  ['hero-mobile.png', 1400, 1400],
+  ['developer.png', 512, 512],
+  ['ok.png', 576, 576],
+  ['store-16x9.mp4', 1280, 720],
+  ['store-9x16.mp4', 720, 1280],
   ['icon.png', 512, 512],
   ['cover.png', 800, 470],
   ['banner.jpg', 1560, 520],
