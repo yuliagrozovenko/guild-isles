@@ -3,6 +3,8 @@
   "version": "1.3.0",
   "description": "Острова гильдий",
   "scripts": {
+    "publication:verify": "npm run rustore:verify && npm run check:promo && python3 -B scripts/test-publication.py && python3 scripts/publication.py pack",
+    "promo:clips": "node scripts/video.mjs && node scripts/video.mjs --portrait && node scripts/publication-media.mjs --clips-only",
     "dev": "vite --host 127.0.0.1 --port 3002",
     "test": "node --test test/*.test.js",
     "build": "vite build",

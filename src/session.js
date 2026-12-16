@@ -27,7 +27,9 @@ export async function session(options) {
     pending = false,
     started = false,
     scoreLevel = 1,
-    active = false
+    active = false,
+    ready = false,
+    unfocused = false
   const holds = new Set()
   const api = {
     get data() {
@@ -63,24 +65,28 @@ export async function session(options) {
     },
     attach(value) {
       game = value
-      load(true)
+      // В соцсетях до первого выбора виден старт, а не уже запущенная партия.
+      const social = ['vk', 'ok', 'vk-paid', 'ok-paid'].includes(import.meta.env.MODE)
+      load(true, social)
       sdk.ready()
+      ready = true
       if (!sdk.recoveryPending && sdk.web && sdk.notice) shop(menu, sdk.notice)
       else if (!sdk.recoveryPending && sdk.web && location.hash === '#store')
         shop(menu, 'Проверьте статус покупки')
-      sync()
+      sync(true)
     },
   }
   function sync(rewind = false) {
-    if (!sdk || !game) return
+    // load() подготавливает поле до ready. Не отправляем события партии раньше сигнала готовности.
+    if (!sdk || !game || !ready) return
     const locked = holds.size > 0 || document.hidden
     root.inert = locked
     modal.inert = locked
-    const running = !locked && !modal.open && !finished && started && !sdk.recoveryPending
+    const running = !locked && !unfocused && !modal.open && !finished && started && !sdk.recoveryPending
     // У результата звучит только короткая каденция. В меню, разведке,
     // при рекламе и в скрытой вкладке молчат обе шины.
     audio.update(
-      running ? 'play' : !locked && resultOpen && modal.open ? 'result' : 'silent',
+      running ? 'play' : !locked && !unfocused && resultOpen && modal.open ? 'result' : 'silent',
       api.data,
       scoreLevel,
       rewind
@@ -106,7 +112,7 @@ export async function session(options) {
     modal.close()
     sync()
   }
-  function load(restore = false) {
+  function load(restore = false, lobby = false) {
     modal.close()
     finished = resultOpen = false
     started = !!options.immediate
@@ -121,7 +127,7 @@ export async function session(options) {
           button('reload', 'Проверить ещё раз', 'primary'),
         { reload: () => location.reload() }
       )
-    }
+    } else if (lobby) menu('', true)
     sync(true)
   }
   function show(title, content, handlers, back, result = false) {
@@ -424,7 +430,7 @@ export async function session(options) {
     )
     cabinet.fill()
   }
-  function menu(message = '') {
+  function menu(message = '', lobby = false) {
     if (!game || finished || pending) return
     if (game.inTrial) return trialMenu()
     const who = sdk.service
@@ -438,7 +444,16 @@ export async function session(options) {
         : ''
     show(
       options.title,
-      button('play', started ? 'Продолжить' : 'К игре', 'primary') +
+      button(
+        'play',
+        lobby && !api.data.run && api.data.level === 1 && !api.data.stars.length
+          ? 'Начать игру'
+          : started
+            ? 'Продолжить'
+            : 'К игре',
+        'primary'
+      ) +
+        (lobby ? '<p>Выберите свой порт и нажмите на соседний по пунктиру, чтобы отправить флот.</p>' : '') +
         button('map', options.map) +
         (game.moving
           ? '<button disabled>Испытание доступно после хода</button>'
@@ -522,8 +537,16 @@ export async function session(options) {
     if (document.hidden && active && !options.immediate) menu()
     hold('visibility', document.hidden)
   })
+  // Переключение между окнами не всегда скрывает вкладку. Не делаем iframe
+  // inert при одном blur: иначе клик не вернёт фокус. SDK и меню независимы.
   window.addEventListener('blur', () => {
     if (active && !options.immediate) menu()
+    unfocused = true
+    sync()
+  })
+  window.addEventListener('focus', () => {
+    unfocused = false
+    sync()
   })
   document.addEventListener('contextmenu', (e) => e.preventDefault())
   function audioUnlock(event) {

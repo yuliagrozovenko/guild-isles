@@ -155,6 +155,16 @@ try {
   await shoot(last, '03-expedition')
   await last.close()
   await checkLateMaps((_, opts) => open('debug', opts), fresh())
+  // Галерея планшета снимается из того же HTML внутри APK, не растягиваем телефон.
+  for (const level of [1, 241, 500]) {
+    const tablet = await open('debug', {
+      viewport: { width: 800, height: 450 },
+      seed: { ...fresh(), level, stars: Array(level - 1).fill(3) },
+    })
+    assert.match(await tablet.textContent('#mission'), new RegExp(String(level)))
+    await shoot(tablet, 'tablet-' + level)
+    await tablet.close()
+  }
   const corrupt = await open('demo', { seed: { v: 9 } })
   await corrupt.tap('#menu')
   assert.match(await corrupt.textContent('#who'), /не перезапишет/)

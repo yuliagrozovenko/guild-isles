@@ -45,7 +45,7 @@ async function gameplay(browser, name, level, mobile, play) {
 
 // Перекомпоновка собственного атласа и парусника: отдельная иллюстрация,
 // а не скриншот игры с нанесённым текстом.
-export async function artwork(browser, extras = false) {
+export async function artwork(browser, extras = false, channel = false) {
   const page = await browser.newPage()
   const uri = async (path, type = 'image/webp') =>
     'data:' + type + ';base64,' + (await readFile(path)).toString('base64')
@@ -57,6 +57,9 @@ export async function artwork(browser, extras = false) {
   )
   const ship = (await readFile('index.html', 'utf8')).match(/<div id="ship".*?>\s*(<svg[^]*?<\/svg>)/)[1]
   for (const [name, width, height] of [
+    ['social', 1200, 630],
+    ['hero-mobile', 1400, 1400],
+    ['ok', 576, 576],
     ['icon', 512, 512],
     ['cover', 800, 470],
     ['banner', 1560, 520],
@@ -64,18 +67,33 @@ export async function artwork(browser, extras = false) {
     ['vk/universal-576', 576, 576],
     ['vk/snippet-1120', 1120, 630],
   ]) {
+    const square = name === 'hero-mobile'
+    const ok = name === 'ok'
+    if (channel !== (name === 'social' || square || ok)) continue
     const mask = name === 'maskable'
-    const vkIcon = name === 'vk/universal-576'
-    const snippet = name === 'vk/snippet-1120'
-    if (extras !== (mask || vkIcon || snippet)) continue
+    const vkIcon = name === 'vk/universal-576' || ok
+    const snippet = name === 'vk/snippet-1120' || name === 'social'
+    if (!channel && extras !== (mask || vkIcon || snippet)) continue
     const icon = name === 'icon' || mask || vkIcon
     const banner = name === 'banner'
-    const size = mask ? 355 : vkIcon ? 544 : snippet ? 520 : icon ? 485 : banner ? 447 : 392
-    const center = vkIcon ? 288 : snippet ? 819 : icon ? 256 : banner ? 1070 : 589
-    const top = mask ? 72 : snippet ? 54 : icon ? 20 : banner ? 35 : 26
+    const size = square ? 890 : mask ? 355 : vkIcon ? 544 : snippet ? 520 : icon ? 485 : banner ? 447 : 392
+    const center = square
+      ? 700
+      : name === 'social'
+        ? 870
+        : vkIcon
+          ? 288
+          : snippet
+            ? 819
+            : icon
+              ? 256
+              : banner
+                ? 1070
+                : 589
+    const top = square ? 115 : mask ? 72 : snippet ? 54 : icon ? 20 : banner ? 35 : 26
     const tx = center - size / 2
     const sun = top + size * 0.214
-    const compass = snippet ? 297 : icon ? 0 : banner ? 507 : 215
+    const compass = square ? 700 : snippet ? 297 : icon ? 0 : banner ? 507 : 215
     const stars = [
       [0.32, 0.32],
       [0.39, 0.6],
@@ -95,14 +113,18 @@ export async function artwork(browser, extras = false) {
       .label span{color:#ffda80;font-size:.94em;-webkit-text-stroke:1px #ffeec8;}
       .sail{width:${mask ? 84 : snippet ? 145 : icon ? 119 : banner ? 126 : 110}px;top:${height * (mask ? 0.62 : 0.715)}px;left:${center - size * (mask ? 0.34 : 0.45)}px;transform:rotate(-8deg);filter:drop-shadow(0 7px 5px #063c5288);color:#eb5734}
       .spark{width:12px;height:12px;background:#fff8cb;box-shadow:0 0 12px #fff7a4;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
-    </style>
+      .square .label{font-size:168px;top:78%;text-shadow:0 6px #014653,0 12px 24px #033647}
+      .square .sail{width:205px;top:55%;left:18%}
+      .flat .sail,.flat .land{filter:none}
+      .flat .spark{box-shadow:none}
+    </style><body class="${square ? 'square' : ok ? 'flat' : ''}">
     ${banner ? '<div class="land" style="width:185px;height:185px;top:50px;left:1325px;background-position:100% 100%"></div><div class="land" style="width:127px;height:127px;top:310px;left:130px;background-position:0 100%"></div>' : ''}
     <svg width="${width}" height="${height}" fill="none">
       <g stroke="#fcf5bc" transform="translate(${center} ${top + size * 0.68}) scale(1 .44)">
         ${[0.45, 0.5, 0.55, 0.64].map((ratio, i) => `<circle r="${size * ratio}" stroke-width="${i === 0 ? 6 : 2}" opacity="${0.59 - i * 0.11}"/>`).join('')}
       </g>
       ${
-        icon
+        icon || square
           ? ''
           : `<g transform="translate(${compass} ${height / 2})" stroke="#ffde9a">
         <circle r="${height * 0.36}" opacity=".35"/><circle r="${height * 0.347}" opacity=".45" stroke-dasharray="1 15"/>
@@ -125,6 +147,13 @@ export async function artwork(browser, extras = false) {
     await page.evaluate(() => document.fonts.ready)
     if (banner) await page.screenshot({ path: 'promo/banner.jpg', quality: 95 })
     else await page.screenshot({ path: 'promo/' + name + '.png' })
+  }
+  if (channel) {
+    await page.setViewportSize({ width: 512, height: 512 })
+    await page.setContent(
+      '<style>body{margin:0;background:linear-gradient(145deg,#2faeae,#054468 68%)}</style><svg width="512" height="512" viewBox="-256 -256 512 512"><circle r="174" stroke="#fef5d6" fill="none" stroke-width="4"/><circle r="156" stroke="#fef5d6" stroke-dasharray="3 14" stroke-width="14" fill="none"/><g transform="rotate(25)"><path fill="#f3f6eb" d="M0 -209 42 -42 209 0 42 42 0 209 -42 42 -209 0 -42 -42Z"/><path fill="#ffb951" d="M0 -209 42 -42 0 0 -42 -42Z"/><path fill="#4dd8c2" d="M0 0 42 42 0 209 -42 42Z"/><circle r="22" fill="#07526b" stroke="#fecc78" stroke-width="7"/></g></svg>'
+    )
+    await page.screenshot({ path: 'promo/developer.png' })
   }
   await page.close()
 }
@@ -153,6 +182,7 @@ if (pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
       await page.waitForSelector('.log-route')
     })
     await artwork(browser)
+    await artwork(browser, false, true)
   } finally {
     await browser.close()
   }

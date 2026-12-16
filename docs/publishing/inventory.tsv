@@ -1,0 +1,65 @@
+channel	rule	path	min	check
+common	work	brand/developer.png	1	Компас студии: 512 × 512, согласовать публичное имя
+common	work	sources/rights.md	1	Проверка прав автора и лицензий для игры и рекламы
+common	work	copy/{lang}/facts.md	1	RU: игровой цикл, цель, управление, прогресс
+common	work	qa/results.md	1	Версия, среда, шаги, результат и ответственный
+common	work	qa/links.md	1	Назначение, публичные адреса и роли без данных входа
+common	if	sources/art/*	1	Собственный атлас моря и островов; маски проверить отдельно
+common	if	sources/gameplay/{lang}/*	1	Материал настоящей партии в двух ориентациях
+common	if	commerce/products.tsv	1	Сверить SKU, режим, локаль, единицу и цену
+common	if	commerce/icons/*	1	Одна картинка 512 × 512 на идентификатор
+common	if	commerce/tests.md	1	Контроль повторов, отмен, выдачи и возврата
+common	if	qa/review.md	1	Маршрут для рецензента: меню, партия, разведка, журнал
+common	optional	qa/evidence/*	1	Хеши клиентов без приватных адресов
+yandex	required	yandex/build/game.zip	1	Один клиент нового приложения: index.html в корне, распаковано ≤100 000 000 байт
+yandex	required	yandex/{lang}/card.md	1	Русский текст, управление, SEO и теги
+yandex	required	yandex/common/icon.png	1	Знак игры 512 × 512
+yandex	required	yandex/common/cover.png	1	Отдельная иллюстрация 800 × 470
+yandex	if	yandex/{lang}/desktop/*.{jpg,jpeg,png}	2	Два кадра ПК 1280 × 720
+yandex	if	yandex/{lang}/mobile/*.{jpg,jpeg,png}	2	Два кадра телефона 810 × 1440
+yandex	required	yandex/{lang}/gameplay-16x9.mp4	1	11 с, 1280 × 720; H.264 с музыкой
+yandex	optional	yandex/{lang}/gameplay-9x16.mp4	1	11 с, 720 × 1280; H.264 с музыкой
+yandex	optional	yandex/{lang}/ad-16x9.mp4	1	Самостоятельный монтаж 1280 × 720
+yandex	optional	yandex/{lang}/ad-9x16.mp4	1	Самостоятельный монтаж 720 × 1280
+yandex	optional	yandex/common/hero-desktop.{jpg,png}	1	Баннер ПК 1560 × 520
+yandex	optional	yandex/common/hero-mobile.{jpg,png}	1	Баннер телефона 1400 × 1400
+yandex	optional	yandex/common/maskable.png	1	Проверить круглую обрезку
+yandex	if	yandex/products/*	1	Карта сопоставления товаров; шаблон импорта из кабинета нужен перед продажами
+yandex	if	yandex/events/*	1	Условие и дата завершения только для ограниченных событий
+vk	required	vk/card.md	1	Тексты, слоган, категория и комментарий
+vk	work	vk/launch.md	1	Доступность на двух устройствах, домен, статус, выплаты
+vk	required	vk/icons/universal-576.png	1	Квадратный знак запуска 576
+vk	required	vk/icons/catalog-278.png	1	Каталог 278
+vk	required	vk/icons/small-150.png	1	Малый значок запуска 150
+vk	optional	vk/icons/favicon-32.png	1	Вкладка 32
+vk	required	vk/images/snippet-1120.png	1	Большая карточка 1120 × 630
+vk	required	vk/screenshots/*.{jpg,jpeg,png}	1	Пять видов настоящего поля 1200 × 600
+vk	optional	vk/launch/animated.json	1	Компас 96 × 96; не более 24 КБ
+vk	optional	vk/video/promo.mp4	1	Музыка, 15 секунд
+vk	optional	vk/video/highlight.mp4	1	Без звуковой дорожки, 11 секунд
+vk	if	vk/attachments/*.{jpg,png,mp4,pdf}	1	Вложения по запросу модератора
+ok	work	ok/launch.md	1	Отдельный ID, роли, запуск из ОК и подтверждённая связка
+ok	work	ok/card.md	1	Сопоставление полей ВК и ОК
+ok	if	ok/media/*	1	Свой вариант знака для ОК
+ok	if	ok/payments.md	1	Проверка тестового расходования ОК и повторных уведомлений
+web	work	web/deploy.md	1	Версии, схема HTTPS, сервер и откат
+web	work	web/preview/*.{png,jpg,webp,ico,svg}	1	Фавикон, сенсорный значок и социальная карточка
+web	if	web/build/*	1	Только клиент сайта, без серверных файлов
+web	if	web/legal/terms.*	1	Условия приобретения и оформления возврата
+web	if	web/legal/privacy.*	1	Данные профиля и согласование публичного текста
+web	if	web/offline/*.html	1	Автономный документ без SDK
+rustore	required	rustore/build/*.{apk,aab}	1	Единственный APK с проверенным сертификатом издателя, не тестовый ключ и не demo
+rustore	required	rustore/card.md	1	Категория, возраст, поддержка, полный и короткий текст
+rustore	work	rustore/technical.md	1	Приложение, сборка, разрешения, проверка подписей и SDK
+rustore	required	rustore/icon.{jpg,png}	1	512 × 512 и ≤3 МБ
+rustore	required	rustore/phone/*.{jpg,png}	3	Не менее трёх различных кадров телефона ≤3 МБ
+rustore	if	rustore/tablet/*.{jpg,png}	3	Не менее трёх различных кадров планшета ≤5 МБ
+rustore	if	rustore/tv/screens/*.{jpg,png}	3	Три кадра под ТВ при поддержке
+rustore	if	rustore/tv/banner.*	1	Баннер под интерфейс ТВ
+rustore	optional	rustore/videos.md	1	Две открытые ссылки после обработки в VK Видео
+rustore	optional	rustore/faq.md	1	Не более десяти вопросов
+rustore	if	rustore/legal/privacy.*	1	Условия обработки данных Android
+rustore	if	rustore/legal/terms.*	1	Условия лицензируемого магазина
+rustore	if	rustore/legal/return.*	1	Возврат после внешней оплаты
+rustore	if	rustore/ads/verification.md	1	Проверка рекламы, договора и статуса
+rustore	if	rustore/ads/app-ads.txt	1	Подтверждённые продавцы в файле на публичном сайте

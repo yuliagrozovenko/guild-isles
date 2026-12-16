@@ -210,7 +210,10 @@ function refresh() {
   sea.classList.toggle('pearl', app.effect)
   writeText($('ours'), totals(s, 1).count)
   writeText($('theirs'), totals(s, 2).count)
-  writeText($('turn'), Math.min(s.max, s.turn) + '/' + s.max)
+  // Подсказка title не должна подменять число в дереве доступности WebView и браузера.
+  const turn = Math.min(s.max, s.turn) + '/' + s.max
+  writeText($('turn'), turn)
+  writeAttr($('turn'), 'aria-label', 'Ход ' + turn)
   $('turn').classList.toggle('last-turn', !!s.trial && s.turn === s.max)
   const port = s.ports[selected]
   const counters = new Map()
