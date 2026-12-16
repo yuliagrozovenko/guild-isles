@@ -15,15 +15,31 @@ const licenses = await Promise.all(
   )
 )
 await mkdir('release', { recursive: true })
-for (const mode of ['production', 'yandex', 'yandex-ads', 'vk', 'vk-paid', 'site', 'offline']) {
+for (const mode of [
+  'production',
+  'yandex',
+  'yandex-ads',
+  'yandex-restore',
+  'vk',
+  'vk-paid',
+  'ok',
+  'ok-paid',
+  'site',
+  'offline',
+]) {
   const dir = 'dist/' + (mode === 'production' ? 'web' : mode)
   await build({ mode, build: { outDir: dir, emptyOutDir: true }, logLevel: 'warn' })
-  const notice = licenses.slice(0, mode.startsWith('vk') ? licenses.length : licenses.length - 2).join('\n\n')
+  const notice = licenses
+    .slice(0, mode.startsWith('vk') || mode.startsWith('ok') ? licenses.length : licenses.length - 2)
+    .join('\n\n')
   if (mode === 'offline') {
     const html = await readFile(dir + '/index.html', 'utf8')
     await record('GuildIsles.html', Buffer.from(html + '\n<!--\n' + notice.replaceAll('--', '- -') + '\n-->'))
     continue
   }
+  if (mode === 'site')
+    for (const name of ['icon.png', 'cover.png'])
+      await writeFile(dir + '/' + name, await readFile('promo/' + name))
   await writeFile(dir + '/licenses.txt', notice)
   const data = {}
   for (const entry of (await readdir(dir, { recursive: true, withFileTypes: true })).filter((f) =>
@@ -38,5 +54,33 @@ for (const mode of ['production', 'yandex', 'yandex-ads', 'vk', 'vk-paid', 'site
     zipSync(data, { level: 8, mtime: new Date(2026, 0, 1) })
   )
 }
+// Только явно перечисленные файлы сервера. Не распространять в публичном каталоге.
+const backend = {}
+for (const path of [
+  'server/index.js',
+  'server/http.js',
+  'server/reconcile.js',
+  'server/service.js',
+  'server/identity.js',
+  'server/shop.js',
+  'server/web.js',
+  'server/orders.js',
+  'src/campaign.js',
+  'src/product.js',
+  '.env.orders.example',
+  'docs/DEPLOY.md',
+]) {
+  backend[path] = await readFile(path)
+}
+backend['package.json'] = Buffer.from(
+  JSON.stringify({
+    name: 'guild-isles-server',
+    private: true,
+    type: 'module',
+    engines: { node: '>=24' },
+    scripts: { start: 'node --env-file-if-exists=.env.orders server/index.js' },
+  })
+)
+await record('backend.zip', zipSync(backend, { level: 8, mtime: new Date(2026, 0, 1) }))
 await writeFile('release/SHA256SUMS.txt', files.join('\n') + '\n')
 console.log(files.join('\n'))

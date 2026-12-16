@@ -419,6 +419,7 @@ test('Yandex: empty or unrelated lists never release a lost order, even after re
   await connect(reopened)
   assert.equal(reopened.pending, true)
   assert.equal(await reopened.buy(ids[2]), false)
+  assert.equal(await reopened.restore(true), false)
   pay.getPurchases = async () => [
     { ...receipt, developerPayload: 'another-order' },
     { ...receipt, productID: ids[3] },
@@ -476,6 +477,11 @@ test('Yandex: a lost consume reply keeps the confirmed reserve spendable once, n
   assert.equal(profile[BALANCE], fresh()[BALANCE] + 100)
   assert.equal(await reopened.restore(), false)
   assert.equal(reopened.reserve, 0)
+  assert.equal(await reopened.restore(true), true)
+  assert.equal(reopened.pending, false)
+  assert.equal(data.s_order, null)
+  assert.equal(await reopened.restore(true), true)
+  assert.equal(await reopened.withdraw(profile), false)
   assert.deepEqual(calls, [ids[2]])
 })
 
@@ -585,8 +591,9 @@ test('website profile and Robokassa require a signed Result, not a return from t
   const first = s.api('web-session', { create: true })
   settings.RK_TEST_PROFILE = digest(first.key)
   const { token } = s.api('web-session', { key: first.key })
-  const details = { sku: PRODUCT, price: 99, email: 'test@example.invalid', consent: true }
+  const details = { sku: PRODUCT, price: 99, email: 'test@example.invalid', consent: true, codeSaved: true }
   assert.throws(() => s.api('checkout', { ...details, consent: false }, token))
+  assert.throws(() => s.api('checkout', { ...details, codeSaved: false }, token), { status: 409 })
   const { form } = s.api('checkout', details, token)
   const { InvId, Shp_order } = form
   assert.equal(form.IsTest, '1')
@@ -600,4 +607,23 @@ test('website profile and Robokassa require a signed Result, not a return from t
   assert.equal(s.webResult(p), 'OK' + InvId)
   assert.deepEqual(s.api('web-session', { key: first.key }).state.owned, [PRODUCT])
   assert.deepEqual(enter().state.owned, [])
+})
+
+test('Яндекс: короткий пустой ответ SDK не отменяет уже подтверждённое оформление и не повторяет списание', async () => {
+  const { client, pay, connect, calls } = yandexFixture()
+  await connect()
+  assert.equal(await client.buy(PRODUCT), true)
+  pay.getPurchases = async () => []
+  assert.equal(await client.restore(true), true)
+  assert.equal(client.premium, true)
+  assert.equal(await client.buy(PRODUCT), false)
+  assert.deepEqual(calls, [PRODUCT])
+})
+test('Яндекс: ответ покупки без токена не подтверждает выдачу', async () => {
+  const { client, pay, connect } = yandexFixture()
+  pay.purchase = async ({ id }) => ({ productID: id })
+  await connect()
+  assert.equal(await client.buy(PRODUCT), false)
+  assert.equal(client.premium, false)
+  assert.equal(await client.restore(true), false)
 })

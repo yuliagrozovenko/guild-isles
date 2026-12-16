@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { check, parseFields, Failure, createService } from './service.js'
+import { shopPage } from './shop.js'
 import { site } from './web.js'
 import { createOrders } from './orders.js'
 
@@ -24,6 +25,14 @@ export function application(env, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     const json = (data) => res.end(JSON.stringify(data))
     try {
+      if (route === '/shop' && req.method === 'GET' && env.WEB_ENABLE === '1') {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+        )
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        return res.end(shopPage(env))
+      }
       if (ok) {
         check(req.method === 'GET' && query && req.url.split('?').length === 2, 405)
         return json(service.okCallback(parseFields(query)))
@@ -70,11 +79,16 @@ export function application(env, options = {}) {
         check(value, 403)
         return json(value)
       }
-      check(/^\/api\/game\/(session|web-session|state|save|checkout|withdraw)$/.test(route), 404)
+      check(
+        /^\/api\/game\/(session|web-(session|options|resume|logout|begin|finish|unlink)|state|save|checkout|withdraw)$/.test(
+          route
+        ),
+        404
+      )
       const data = JSON.parse(raw)
       check(data && typeof data === 'object' && !Array.isArray(data))
       const token = /^Bearer ([A-Za-z0-9_-]{32})$/.exec(req.headers.authorization || '')?.[1]
-      return json(service.api(route.split('/').pop(), data, token))
+      return json(await service.api(route.split('/').pop(), data, token))
     } catch (e) {
       const known = e instanceof Failure
       if (ok) {

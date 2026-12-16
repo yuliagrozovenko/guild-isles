@@ -65,7 +65,8 @@ export async function session(options) {
       game = value
       load(true)
       sdk.ready()
-      if (!sdk.recoveryPending && sdk.web && location.hash === '#store')
+      if (!sdk.recoveryPending && sdk.web && sdk.notice) shop(menu, sdk.notice)
+      else if (!sdk.recoveryPending && sdk.web && location.hash === '#store')
         shop(menu, 'Проверьте статус покупки')
       sync()
     },
@@ -278,7 +279,7 @@ export async function session(options) {
             : '') +
           button('again', 'Ещё раз', stars ? '' : 'primary') +
           button('levels', options.map) +
-          button('shop', options.shop) +
+          button('shop', sdk.web ? 'Профиль и магазин' : options.shop) +
           logButton(),
         actions,
         undefined,
@@ -444,7 +445,7 @@ export async function session(options) {
           : button('trial', 'Испытание · Два маяка', 'trial-link')) +
         button('restart', 'Начать заново') +
         logButton() +
-        button('shop', options.shop) +
+        button('shop', sdk.web ? 'Профиль и магазин' : options.shop) +
         button('help', 'Как играть') +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
         button('audio', 'Музыка и эффекты') +

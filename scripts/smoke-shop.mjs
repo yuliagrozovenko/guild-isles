@@ -52,9 +52,9 @@ try {
   await mkdir('release/screens', { recursive: true })
   for (const net of ['vk', 'ok', 'site']) {
     const web = net === 'site'
-    const zip = unzipSync(await readFile('release/' + (web ? 'site' : 'vk-paid') + '.zip'))
+    let zip = unzipSync(await readFile('release/' + (web ? 'site' : net + '-paid') + '.zip'))
     let counter = 1000
-    async function open() {
+    async function open(incomplete = false) {
       const p = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
       p.setDefaultTimeout(22000)
       p.on('pageerror', (e) => errors.push(e.message))
@@ -97,10 +97,15 @@ try {
             })
           )
       })
-      await p.addInitScript(() => {
+      const bridgeParams = web ? {} : Object.fromEntries(new URLSearchParams(launch(net)))
+      if (incomplete === 'denied') delete bridgeParams.vk_ok_app_id
+      const sessions = []
+      await p.addInitScript((paramsFromBridge) => {
+        window.launchReads = 0
         window.addEventListener('message', async (e) => {
           const { handler, params, type } = e.data
           if (type !== 'vk-connect') return
+          if (handler === 'VKWebAppGetLaunchParams') window.launchReads++
           if (handler === 'VKWebAppShowOrderBox') await window.completeOrder(params.item)
           const handlers = ['VKWebAppShowOrderBox', 'VKWebAppStorageGet', 'VKWebAppStorageSet']
           window.postMessage(
@@ -108,6 +113,7 @@ try {
               type: handler + 'Result',
               data: {
                 request_id: params.request_id,
+                ...(handler === 'VKWebAppGetLaunchParams' ? paramsFromBridge : {}),
                 keys: [],
                 supportedHandlers: handlers,
                 handlers,
@@ -118,15 +124,16 @@ try {
             '*'
           )
         })
-      })
+      }, bridgeParams)
       await p.route('**/*', async (r) => {
         const req = r.request(),
           url = new URL(req.url()),
           path = url.pathname.slice(1)
         if (url.hostname === 'test.invalid' && path.startsWith('api/game/')) {
           const body = req.postDataJSON()
+          if (path === 'api/game/session') sessions.push(body.launch)
           try {
-            const result = service.api(path.slice(9), body, req.headers().authorization?.slice(7))
+            const result = await service.api(path.slice(9), body, req.headers().authorization?.slice(7))
             return r.fulfill({ json: result })
           } catch (e) {
             errors.push(path + ' ' + e.status)
@@ -154,8 +161,17 @@ try {
         await p.click('#menu')
         await click('shop')
       }
-      await p.goto('https://test.invalid/index.html' + (web ? '' : '?' + launch(net)))
-      return { p, click, shop }
+      await p.goto(
+        'https://test.invalid/index.html' +
+          (web
+            ? ''
+            : incomplete === true
+              ? '?vk_user_id=42&vk_client=ok'
+              : incomplete
+                ? '?vk_user_id=42&vk_client=ok&vk_ok_app_id=234&sign=partial'
+                : '?' + launch(net))
+      )
+      return { p, click, shop, sessions }
     }
     const { p, click, shop } = await open()
     let code
@@ -221,6 +237,32 @@ try {
       assert.equal(await other.p.locator('[data-act=transfer]').count(), 0)
     }
     await other.p.close()
+    if (net === 'ok') {
+      zip = unzipSync(await readFile('release/ok.zip'))
+      const free = await open(true)
+      await free.shop()
+      await free.p.getByText('Выключить эффект', { exact: true }).waitFor()
+      assert.equal(await free.p.locator('[data-cost]').count(), 0)
+      assert.equal(await free.p.textContent('#turn'), '2/22')
+      await free.p.close()
+      for (const sample of ['partial', 'denied']) {
+        const start = await open(sample)
+        await start.shop()
+        assert.equal(await start.p.evaluate(() => window.launchReads), 1)
+        if (sample === 'partial') {
+          assert.equal(start.sessions.length, 1)
+          assert.equal(await start.p.textContent('#turn'), '2/22')
+          await start.p.getByText('Выключить эффект', { exact: true }).waitFor()
+        } else {
+          assert.deepEqual(start.sessions, [])
+          assert.equal(await start.p.locator('[data-act=restore],[data-cost]').count(), 0)
+          assert.equal(await start.p.textContent('#turn'), '1/22')
+        }
+        await start.p.close()
+      }
+      console.log('OK: частичный URL с sign, полный Bridge или отказ без склейки параметров')
+      console.log('OK: отдельная сборка без предложений сохраняет ранее оплаченное оформление и ход')
+    }
     console.log(net, 'store, profile and fresh-context game restore OK')
   }
   assert.deepEqual(errors, [])

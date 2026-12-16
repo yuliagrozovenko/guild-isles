@@ -8,6 +8,7 @@ import { openGame, trial } from './capture.mjs'
 import { seaTrack, SAMPLE_RATE } from '../src/sound.js'
 import { TRIAL_SCORE } from '../src/sea-score.js'
 
+const portrait = process.argv.includes('--portrait')
 const fps = 24,
   frames = 366
 const taps = new Map([
@@ -24,7 +25,7 @@ const taps = new Map([
 const folder = await mkdtemp(join(tmpdir(), 'guild-clip-'))
 const browser = await launchBrowser()
 try {
-  const page = await openGame(browser, 1, false, true)
+  const page = await openGame(browser, 1, portrait, true)
   await trial(page)
   await page.evaluate(() => {
     window.clipStarts = new WeakMap()
@@ -86,7 +87,9 @@ try {
     '-threads',
     '3',
     '-vf',
-    'scale=in_range=full:out_range=tv,format=yuv420p',
+    portrait
+      ? 'scale=720:1280:in_range=full:out_range=tv,format=yuv420p'
+      : 'scale=in_range=full:out_range=tv,format=yuv420p',
     '-color_range',
     'tv',
     '-pix_fmt',
@@ -105,7 +108,7 @@ try {
     '96k',
     '-movflags',
     '+faststart',
-    'promo/gameplay.mp4',
+    portrait ? 'promo/portrait.mp4' : 'promo/gameplay.mp4',
   ])
   console.log('OK', frames / fps, 'с')
 } finally {
