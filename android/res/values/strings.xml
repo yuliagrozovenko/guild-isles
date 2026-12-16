@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Острова гильдий</string>
+    <string name="error">Не удалось запустить игру. Обновите компонент Android System WebView или Chrome и попробуйте ещё раз.</string>
+    <string name="retry">Повторить</string>
+    <string name="exit">Выйти</string>
+    <string name="stay">Остаться</string>
+    <string name="confirm_exit">Выйти из игры? Сохраняются только завершённые ходы кампании.</string>
+</resources>

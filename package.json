@@ -19,7 +19,11 @@
     "promo": "node scripts/capture.mjs && node scripts/video.mjs && node scripts/video.mjs --portrait && node scripts/publication-media.mjs && npm run check:promo",
     "check:promo": "node scripts/check-promo.mjs",
     "smoke:shop": "node scripts/smoke-shop.mjs",
-    "smoke:access": "node scripts/smoke-access.mjs"
+    "smoke:access": "node scripts/smoke-access.mjs",
+    "rustore:web": "node scripts/rustore-web.mjs",
+    "rustore:apk": "npm run rustore:web && bash android/build.sh",
+    "rustore:smoke": "node scripts/rustore-smoke.mjs",
+    "rustore:verify": "npm run verify && npm run rustore:apk && npm run rustore:smoke && node scripts/rustore-pack.mjs"
   },
   "type": "module",
   "private": true,

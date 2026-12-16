@@ -8,3 +8,11 @@ release/screens/
 *.sqlite*
 playwright-report/
 promo/**/*.mp4
+# Private Android material and generated binaries
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
+*.idsig
+android/local.properties
