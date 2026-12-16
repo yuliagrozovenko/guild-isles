@@ -14,6 +14,13 @@ export function connect(hold) {
     ready() {
       const modal = document.getElementById('modal')
       const menu = () => document.getElementById('menu').click()
+      // В Android WebView title подменял число в дереве доступности.
+      // Дублируем именно отображаемый счётчик, не вычисляя правила игры заново.
+      const turn = document.getElementById('turn')
+      turn.setAttribute('role', 'status')
+      const announce = () => turn.setAttribute('aria-label', 'Ход ' + turn.textContent)
+      new MutationObserver(announce).observe(turn, { childList: true, characterData: true, subtree: true })
+      announce()
       // Только входящие события приложения. Доступа из страницы к Java нет.
       window.guildAndroid = {
         pause(hidden) {
