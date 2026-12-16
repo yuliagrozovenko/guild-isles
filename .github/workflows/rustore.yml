@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   emulator:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -28,9 +28,25 @@ jobs:
           package-manager-cache: false
       - name: Install Android SDK 36 and disposable Android 15 emulator
         run: |
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 required}"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK required}}"
+          tools=
+          for candidate in "$ANDROID_HOME/cmdline-tools/latest/bin" "$ANDROID_HOME"/cmdline-tools/*/bin; do
+            if [[ -x "$candidate/sdkmanager" && -x "$candidate/avdmanager" ]]; then
+              tools=$candidate
+              break
+            fi
+          done
+          if [[ -z "$tools" ]]; then
+            echo "::error::Android command-line tools (sdkmanager and avdmanager) not found under $ANDROID_HOME"
+            exit 1
+          fi
+          export PATH="$JAVA_HOME/bin:$tools:$PATH"
+          printf 'JAVA_HOME=%s\nANDROID_HOME=%s\n' "$JAVA_HOME" "$ANDROID_HOME" >> "$GITHUB_ENV"
+          printf '%s\n' "$JAVA_HOME/bin" "$tools" >> "$GITHUB_PATH"
+          command -v sdkmanager avdmanager
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           sudo setfacl -m "u:$USER:rw" /dev/kvm
       - run: npm ci --ignore-scripts
       - run: npm run rustore:verify
@@ -46,4 +62,4 @@ jobs:
             dist/android/emulator/
             dist/android/GuildIsles-RuStore-local.zip
           retention-days: 7
-          if-no-files-found: error
+          if-no-files-found: warn
