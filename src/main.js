@@ -136,8 +136,9 @@ function load(board) {
       .filter(([a, b]) => lane(s, a, b))
       .map(([a, b]) => laneArt(a + '-' + b, lane(s, a, b).kind))
       .join('')
-  layout()
+  // Цель и правила могут изменить высоту поля прямо при смене карты.
   refresh()
+  layout()
 }
 function layout() {
   if (!s) return
@@ -145,12 +146,27 @@ function layout() {
     h = sea.clientHeight,
     vertical = h > w
   const [long, short] = vertical ? [h, w] : [w, h]
+  // На тесном поле для трёх рядов важнее зазор между подписями,
+  // чем дополнительные 5% воды у краёв карты экспедиции.
+  const dense = short < 170 && s.columns && s.ports.some((p) => p.y < 0.1)
   const scale = s.columns === 6 ? 0.146 : 0.19
-  const size = Math.max(42, Math.min(long * scale, short * (s.ports.length >= 9 ? 0.258 : 0.305), 220))
+  // При повороте поля неровность столбцов становится вертикальной.
+  // Ограничиваем сдвиг каждой строки половиной свободного места,
+  // чтобы нижнее число и верхняя метка соседей не пересекались.
+  const intervals = s.trial ? 3 : (s.columns ?? 5) - 1
+  const gap = 8
+  const cap = vertical ? (long - intervals * gap) / (intervals + 1.1) : 220
+  const size = Math.max(42, Math.min(long * scale, short * (s.ports.length >= 9 ? 0.258 : 0.305), cap, 220))
+  const span = long - size * 1.1
+  const slack = Math.max(0, (span / intervals - size - gap) / 2)
   sea.style.setProperty('--size', size + 'px')
   for (const p of s.ports) {
-    const u = size * 0.55 + p.x * (long - size * 1.1),
-      v = size * 0.57 + p.y * (short - size * 1.14)
+    const center = (Math.round(p.x * intervals) / intervals) * span
+    const row = vertical ? Math.max(center - slack, Math.min(center + slack, p.x * span)) : p.x * span
+    const u = size * 0.55 + row
+    const v = dense
+      ? size / 2 + ((p.y - 0.05) / 0.9) * (short - size)
+      : size * 0.57 + p.y * (short - size * 1.14)
     const [x, y] = vertical ? [v, u] : [u, v]
     p.pos = { x, y }
     const el = $('i' + p.id)
@@ -181,12 +197,20 @@ const forecasts = {
   aid: ['↑', 'Подкрепление · станет '],
   short: ['✕', 'Для захвата нужно ещё '],
 }
+// Переключение разведки не меняет гарнизоны. Не заменяем текстовые
+// узлы и доступные имена портов там, где данные остались прежними.
+function writeText(element, value) {
+  if (element.textContent !== String(value)) element.textContent = value
+}
+function writeAttr(element, key, value) {
+  if (element.getAttribute(key) !== String(value)) element.setAttribute(key, value)
+}
 function refresh() {
   document.documentElement.style.setProperty('--us', options.colors[app.skin])
   sea.classList.toggle('pearl', app.effect)
-  $('ours').textContent = totals(s, 1).count
-  $('theirs').textContent = totals(s, 2).count
-  $('turn').textContent = Math.min(s.max, s.turn) + '/' + s.max
+  writeText($('ours'), totals(s, 1).count)
+  writeText($('theirs'), totals(s, 2).count)
+  writeText($('turn'), Math.min(s.max, s.turn) + '/' + s.max)
   $('turn').classList.toggle('last-turn', !!s.trial && s.turn === s.max)
   const port = s.ports[selected]
   const counters = new Map()
@@ -197,12 +221,12 @@ function refresh() {
     const preview = !busy && previews.read(s, selected, p.id, half)
     const badge = el.querySelector('.forecast')
     let outcome = ''
-    badge.hidden = !preview
+    if (badge.hidden !== !preview) badge.hidden = !preview
     if (preview) {
       if (preview.kind === 'closed') {
         outcome = 'Мель закрыта. Откроется после этого хода'
-        badge.dataset.kind = 'closed'
-        badge.textContent = '≈'
+        writeAttr(badge, 'data-kind', 'closed')
+        writeText(badge, '≈')
       } else {
         const [symbol, description] = forecasts[preview.kind]
         outcome = description + preview.count
@@ -210,36 +234,39 @@ function refresh() {
           counters.set(p.id, preview.counter.from)
           outcome += '. Соперник заберёт порт в ответ. У него останется ' + preview.counter.count
         }
-        badge.dataset.kind = preview.counter ? 'counter' : preview.kind
-        badge.textContent = (preview.counter ? '!' : symbol) + ' ' + preview.count
+        writeAttr(badge, 'data-kind', preview.loss ? 'danger' : preview.counter ? 'counter' : preview.kind)
+        writeText(badge, preview.loss ? '⚠' : (preview.counter ? '!' : symbol) + ' ' + preview.count)
         if (preview.loss) {
-          badge.dataset.kind = 'danger'
-          badge.textContent = '⚠'
           outcome += '. ' + preview.loss + ' будет потеряна. Испытание проиграно'
           homeAtRisk = true
         }
         const route = lane(s, selected, p.id)
         if (route) outcome += '. ' + routeNames[route.kind]
       }
-      el.title = (p.label ?? names[p.kind]) + ' · ' + outcome
+      writeAttr(el, 'title', (p.label ?? names[p.kind]) + ' · ' + outcome)
     } else if (p.label) {
-      el.title = p.label
+      writeAttr(el, 'title', p.label)
     } else {
       el.removeAttribute('title')
     }
-    el.className =
+    writeAttr(
+      el,
+      'class',
       'island is' +
-      p.owner +
-      (selected === p.id ? ' selected' : preview && preview.kind !== 'closed' ? ' available' : '')
+        p.owner +
+        (selected === p.id ? ' selected' : preview && preview.kind !== 'closed' ? ' available' : '') +
+        (p.built ? ' yard' : '')
+    )
     if (p.owner === 1 && (!preview || preview.kind === 'closed'))
-      el.setAttribute('aria-pressed', !busy && selected === p.id)
+      writeAttr(el, 'aria-pressed', !busy && selected === p.id)
     else el.removeAttribute('aria-pressed')
-    el.classList.toggle('yard', p.built)
-    if (inspecting && preview) el.setAttribute('aria-haspopup', 'dialog')
+    if (inspecting && preview) writeAttr(el, 'aria-haspopup', 'dialog')
     else el.removeAttribute('aria-haspopup')
-    el.querySelector('b').textContent = p.fleet
-    el.querySelector('.rate').textContent = '+' + production(s, p)
-    el.setAttribute(
+    const gain = production(s, p)
+    writeText(el.querySelector('b'), p.fleet)
+    writeText(el.querySelector('.rate'), '+' + gain)
+    writeAttr(
+      el,
       'aria-label',
       (p.id === s.charter ? cargoNames[s.cargo] + '. ' : '') +
         (s.marks?.includes(p.id) ? (s.mode === 'supply' ? 'Порт снабжения. ' : 'Сигнальный маяк. ') : '') +
@@ -250,7 +277,7 @@ function refresh() {
         ', флот ' +
         p.fleet +
         ', прирост ' +
-        production(s, p) +
+        gain +
         (p.wall ? '. Стена · поглощает два попадания, пока есть гарнизон' : '') +
         (chain?.has(p.id) ? '. В цепи снабжения' : '') +
         (outcome ? '. ' + outcome : '')
@@ -269,20 +296,20 @@ function refresh() {
     line.classList.toggle('closed', !open)
     line.classList.toggle('supply', !!(chain?.has(a) && chain?.has(b)))
     if (route) {
-      line.dataset.lane = route.kind
+      writeAttr(line, 'data-lane', route.kind)
       $('mark-' + a + '-' + b).classList.toggle('closed', !open)
     }
   }
-  $('half').textContent = half ? 'Половина' : 'Весь флот'
+  writeText($('half'), half ? 'Половина' : 'Весь флот')
   $('half').disabled = busy || !port || crew(port) < 2
   const cost = port ? buildCost(s, port) : 4
-  $('build').textContent = 'Верфь −' + cost
+  writeText($('build'), 'Верфь −' + cost)
   $('build').disabled = busy || !port || port.built || port.fleet <= cost
   $('wait').disabled = busy
   $('inspect').disabled = busy || !port || !crew(port)
   $('inspect').setAttribute('aria-pressed', inspecting)
   if (s.trial) {
-    $('lit').textContent = trialStatus(s).lit
+    writeText($('lit'), trialStatus(s).lit)
   } else {
     const weather = s.rule ? (s.mode ? rules[s.rule] : rules[s.rule] + ' · ' + effects[s.rule]) : ''
     const terrain = [...new Set(Object.values(s.lanes || {}).map((route) => route.kind))]
@@ -294,16 +321,19 @@ function refresh() {
           : '→ Течение'
     )
     if (s.ports.some((p) => p.wall)) seaState.push('Стены +2')
-    $('rule').textContent = [
-      '★ ' + cargoNames[s.cargo] + ' · ' + cargoRules[s.cargo],
-      ...(s.mode === 'beacons'
-        ? ['Сигналы ' + s.marks.filter((id) => s.ports[id].owner === 1).length + '/' + s.signals]
-        : []),
-      ...seaState,
-      weather,
-    ]
-      .filter(Boolean)
-      .join('  /  ')
+    writeText(
+      $('rule'),
+      [
+        '★ ' + cargoNames[s.cargo] + ' · ' + cargoRules[s.cargo],
+        ...(s.mode === 'beacons'
+          ? ['Сигналы ' + s.marks.filter((id) => s.ports[id].owner === 1).length + '/' + s.signals]
+          : []),
+        ...seaState,
+        weather,
+      ]
+        .filter(Boolean)
+        .join('  /  ')
+    )
   }
   const hint = homeAtRisk
     ? '⚠ Потеря родного порта'

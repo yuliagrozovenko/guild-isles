@@ -328,6 +328,9 @@ footer {
     height: 44px;
   }
   header {
+    /* Абсолютная кнопка не участвует во flex-раскладке. Оставляем ей
+       отдельную полосу и разрешаем длинной цели переноситься. */
+    padding-left: 48px;
     justify-content: end;
   }
   .title {
@@ -516,23 +519,6 @@ footer {
   line-height: 1.28;
   animation: beacon 2s alternate infinite;
 }
-@media (max-height: 400px) and (max-width: 420px) {
-  /* Даже в квадратном окне оставляем море для трёх рядов портов. */
-  #game {
-    --edge: 4px;
-  }
-  header {
-    padding-top: 0;
-    min-height: 44px;
-  }
-  .title {
-    padding-block: 5px;
-  }
-  #actions,
-  #rule {
-    padding: 0;
-  }
-}
 @media (max-height: 460px), (max-width: 420px) {
   /* Прогноз и звезда делят верхний ряд. Оставляем место под флот снизу. */
   .island:not(#i0) .forecast,
@@ -605,5 +591,53 @@ footer {
   to {
     transform: translateY(-3px);
     box-shadow: 0 0 14px #ffe965;
+  }
+}
+
+/* При развороте смартфона над морем могут остаться всего 115 px.
+   Сжимаем поля, но не убираем условия карты и не уменьшаем цели касания. */
+@media (max-width: 640px) and (max-height: 500px) {
+  #game {
+    --edge: 4px;
+  }
+  header {
+    padding: 0 0 0 48px;
+    min-height: 44px;
+  }
+  #menu {
+    top: 0;
+    left: 0;
+    width: 44px;
+    height: 44px;
+  }
+  .title {
+    padding: 3px 4px;
+  }
+  h1 {
+    font-size: 15px;
+  }
+  #rule {
+    padding: 0;
+  }
+}
+@media (max-height: 400px) and (max-width: 510px) {
+  footer {
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    width: 100%;
+    padding: 1px 5px 5px;
+    gap: 1px 6px;
+  }
+  #status {
+    line-height: 1.05;
+  }
+  #actions {
+    grid-column: span 2;
+    padding: 0;
+  }
+  #actions button {
+    flex-grow: 1;
+    min-height: 44px;
+    padding-block: 4px;
   }
 }

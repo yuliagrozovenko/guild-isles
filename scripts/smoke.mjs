@@ -1,4 +1,5 @@
 import { launchBrowser } from './browser.mjs'
+import { checkLateMaps } from './smoke-layout.mjs'
 import { checkLogbook } from './smoke-logbook.mjs'
 import { checkBeaconTrial } from './smoke-trial.mjs'
 import { readFile, mkdir } from 'node:fs/promises'
@@ -784,6 +785,7 @@ try {
   await checkMapScores()
   await checkExpedition()
   await checkCompactExpedition()
+  await checkLateMaps(open, fresh())
   await checkRecovery()
   await checkLogbook(open)
   await checkBeaconTrial(open)
