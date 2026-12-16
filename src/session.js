@@ -532,6 +532,8 @@ export async function session(options) {
   document.addEventListener('pointerup', audioUnlock, true)
   addEventListener('keydown', (e) => {
     audioUnlock(e)
+    // Иначе автоповтор Escape закроет новое окно штатным действием браузера.
+    if (modal.open && e.key === 'Escape' && e.repeat) e.preventDefault()
     if (modal.open || !game || e.repeat || holds.size) return
     if (e.key === 'Escape' || e.code === 'KeyP') {
       // Не дать тому же Escape тут же закрыть только что открытый диалог.
