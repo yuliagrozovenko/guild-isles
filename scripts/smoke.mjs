@@ -128,9 +128,9 @@ async function open(
           isAuthorized:()=>!!localStorage.auth,
           getData:async()=>localStorage.auth?window.account||{}:{},setData:async()=>calls.push('save')}),
         getPayments:async()=>{calls.push('payments');return {
-          getCatalog:async()=>[{id:'royal_flag',price:'75 ЯН'}],
-          getPurchases:async()=>localStorage.owned?[{productID:'royal_flag'}]:[],
-          purchase:async({id})=>{localStorage.owned='yes';return {productID:id}}
+          getCatalog:async()=>{calls.push('catalog');return [{id:'royal_flag',price:'75 ЯН'}]},
+          getPurchases:async()=>localStorage.owned?[{productID:'royal_flag',purchaseToken:'mock'}]:[],
+          purchase:async({id})=>{calls.push('purchase');localStorage.owned='yes';return {productID:id,purchaseToken:'mock'}}
         }},
         adv:{showRewardedVideo:({callbacks:c})=>{const done=()=>{if(window.earn)c.onRewarded();c.onClose()};if(window.deferReward)window.finishAd=done;else done()}}
       })}
@@ -867,6 +867,7 @@ try {
     ['vk', 'vk'],
     ['vk', 'ok'],
     ['yandex-ads', 'ya'],
+    ['yandex-restore', 'ya'],
     ['yandex', 'ya'],
   ]) {
     const p = await open(mode, { client, viewport: { width: 672, height: 384 } })
@@ -883,6 +884,11 @@ try {
       for (const method of ['Init', 'StorageGet', 'StorageSet', 'CheckNativeAds', 'ShowNativeAds'])
         assert.ok(calls.includes('VKWebApp' + method), method)
     } else {
+      assert.equal(await p.evaluate(() => window.calls.includes('payments')), false)
+      if (mode === 'yandex-restore')
+        await p.evaluate(() => {
+          localStorage.owned = 'yes'
+        })
       await click('login')
       await p.waitForSelector('dialog', { state: 'hidden' })
       await p.click('#menu')
@@ -902,7 +908,7 @@ try {
         ['language', 'locale:ru', 'ready']
       )
       assert.ok(!calls.includes('start') || calls.indexOf('language') < calls.indexOf('start'))
-      assert.equal(calls.includes('payments'), mode === 'yandex')
+      assert.equal(calls.includes('payments'), mode !== 'yandex-ads')
     }
     await p.waitForFunction(() => document.querySelector('dialog p')?.textContent.startsWith('40 '))
     if (mode === 'yandex') {
@@ -913,6 +919,16 @@ try {
       await p.click('#menu')
       await click('shop')
       assert.match(await p.textContent(act(4)), /Выбрано/)
+    } else if (mode === 'yandex-restore') {
+      await click('restore')
+      await p.getByText('Покупки проверены', { exact: true }).waitFor()
+      assert.equal(await p.locator('[data-cost]').count(), 0)
+      await click(4)
+      assert.match(await p.textContent(act(4)), /Выбрано/)
+      assert.equal(
+        await p.evaluate(() => window.calls.some((x) => x === 'purchase' || x === 'catalog')),
+        false
+      )
     } else assert.equal(await p.locator(act(4)).count(), 0)
     await p.close()
     console.log(mode, client, 'mock platform OK')

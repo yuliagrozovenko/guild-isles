@@ -45,7 +45,7 @@ async function gameplay(browser, name, level, mobile, play) {
 
 // Перекомпоновка собственного атласа и парусника: отдельная иллюстрация,
 // а не скриншот игры с нанесённым текстом.
-async function artwork(browser) {
+export async function artwork(browser, extras = false) {
   const page = await browser.newPage()
   const uri = async (path, type = 'image/webp') =>
     'data:' + type + ';base64,' + (await readFile(path)).toString('base64')
@@ -60,15 +60,22 @@ async function artwork(browser) {
     ['icon', 512, 512],
     ['cover', 800, 470],
     ['banner', 1560, 520],
+    ['maskable', 512, 512],
+    ['vk/universal-576', 576, 576],
+    ['vk/snippet-1120', 1120, 630],
   ]) {
-    const icon = name === 'icon'
+    const mask = name === 'maskable'
+    const vkIcon = name === 'vk/universal-576'
+    const snippet = name === 'vk/snippet-1120'
+    if (extras !== (mask || vkIcon || snippet)) continue
+    const icon = name === 'icon' || mask || vkIcon
     const banner = name === 'banner'
-    const size = icon ? 485 : banner ? 447 : 392
-    const center = icon ? 256 : banner ? 1070 : 589
-    const top = icon ? 20 : banner ? 35 : 26
+    const size = mask ? 355 : vkIcon ? 544 : snippet ? 520 : icon ? 485 : banner ? 447 : 392
+    const center = vkIcon ? 288 : snippet ? 819 : icon ? 256 : banner ? 1070 : 589
+    const top = mask ? 72 : snippet ? 54 : icon ? 20 : banner ? 35 : 26
     const tx = center - size / 2
     const sun = top + size * 0.214
-    const compass = icon ? 0 : banner ? 507 : 215
+    const compass = snippet ? 297 : icon ? 0 : banner ? 507 : 215
     const stars = [
       [0.32, 0.32],
       [0.39, 0.6],
@@ -84,9 +91,9 @@ async function artwork(browser) {
       body>*{position:absolute}
       .land{background-image:url(${land});background-size:200% 200%;filter:drop-shadow(0 10px 5px #003e4d6b)}
       .hero{width:${size}px;height:${size}px;left:${tx}px;top:${top}px}
-      .label{font-family:Story,serif;font-weight:700;color:#fff5d8;font-size:${banner ? 123 : 83}px;letter-spacing:-.035em;line-height:.91;top:50%;left:${compass}px;transform:translate(-50%,-50%) rotate(-4deg);text-shadow:0 4px #014653,0 7px 8px #033647aa;-webkit-text-stroke:1px #fff8e8;text-align:center}
+      .label{font-family:Story,serif;font-weight:700;color:#fff5d8;font-size:${snippet ? 111 : banner ? 123 : 83}px;letter-spacing:-.035em;line-height:.91;top:50%;left:${compass}px;transform:translate(-50%,-50%) rotate(-4deg);text-shadow:0 4px #014653,0 7px 8px #033647aa;-webkit-text-stroke:1px #fff8e8;text-align:center}
       .label span{color:#ffda80;font-size:.94em;-webkit-text-stroke:1px #ffeec8;}
-      .sail{width:${icon ? 119 : banner ? 126 : 110}px;top:${height * 0.715}px;left:${center - size * 0.45}px;transform:rotate(-8deg);filter:drop-shadow(0 7px 5px #063c5288);color:#eb5734}
+      .sail{width:${mask ? 84 : snippet ? 145 : icon ? 119 : banner ? 126 : 110}px;top:${height * (mask ? 0.62 : 0.715)}px;left:${center - size * (mask ? 0.34 : 0.45)}px;transform:rotate(-8deg);filter:drop-shadow(0 7px 5px #063c5288);color:#eb5734}
       .spark{width:12px;height:12px;background:#fff8cb;box-shadow:0 0 12px #fff7a4;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
     </style>
     ${banner ? '<div class="land" style="width:185px;height:185px;top:50px;left:1325px;background-position:100% 100%"></div><div class="land" style="width:127px;height:127px;top:310px;left:130px;background-position:0 100%"></div>' : ''}

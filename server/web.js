@@ -1,4 +1,5 @@
 import { check, digest, matches } from './service.js'
+import { hasSeller } from './shop.js'
 import { GAME, catalog, ids } from '../src/product.js'
 
 // The standalone site has a separate merchant, credentials and profile namespace.
@@ -25,6 +26,8 @@ export function site(env) {
     else
       check(
         env.RK_RECEIPTS_CONFIRMED === 'yes' &&
+          hasSeller(env) &&
+          env.VK_DATABASE !== ':memory:' &&
           ![env.RK_TEST_PASSWORD1, env.RK_TEST_PASSWORD2].some((x) => x === first || x === second)
       )
   }
@@ -71,7 +74,7 @@ export function site(env) {
       check(
         p.InvId === row.invoice &&
           /^[1-9]\d{0,5}(\.0{1,6})?$/.test(p.OutSum) &&
-          Number(p.OutSum) === row.price
+          p.OutSum.split('.')[0] === String(row.price)
       )
       check(p.IsTest === undefined || p.IsTest === (test ? '1' : '0'))
       check(

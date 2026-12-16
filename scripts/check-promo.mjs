@@ -31,6 +31,23 @@ for (const [file, w, h] of [
   ['mobile-trial.jpg', 810, 1440],
   ['logbook.jpg', 1280, 720],
   ['gameplay.mp4', 1280, 720],
+  ['portrait.mp4', 720, 1280],
+  ['ad-horizontal.mp4', 1280, 720],
+  ['ad-vertical.mp4', 720, 1280],
+  ['maskable.png', 512, 512],
+  ['vk/universal-576.png', 576, 576],
+  ['vk/catalog-278.png', 278, 278],
+  ['vk/small-150.png', 150, 150],
+  ['vk/favicon-32.png', 32, 32],
+  ['vk/snippet-1120.png', 1120, 630],
+  ['vk/promo.mp4', 1280, 720],
+  ['vk/recommended.mp4', 1280, 720],
+  ...[1, 2, 3, 4, 5].map((n) => ['vk/ports-0' + n + '.jpg', 1200, 600]),
+  ...['pearl_fleet', 'royal_flag', 'guild_isles_100', 'guild_isles_500'].map((id) => [
+    'goods/' + id + '.png',
+    512,
+    512,
+  ]),
 ]) {
   const path = 'promo/' + file
   const { streams, format } = JSON.parse(
@@ -45,7 +62,9 @@ for (const [file, w, h] of [
   if (file.endsWith('.mp4')) {
     assert.equal(video.codec_name, 'h264')
     assert.equal(video.pix_fmt, 'yuv420p')
-    assert.ok(streams.some((s) => s.codec_name === 'aac'))
+    if (file === 'vk/recommended.mp4') assert.ok(!streams.some((s) => s.codec_type === 'audio'))
+    else assert.ok(streams.some((s) => s.codec_name === 'aac'))
+    execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-threads', '2', '-i', path, '-f', 'null', '-'])
     assert.ok(format.duration > 0 && format.duration <= 28)
     assert.ok((await stat(path)).size <= 100000000)
   }

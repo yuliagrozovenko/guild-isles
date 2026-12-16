@@ -145,7 +145,7 @@ export async function yandex(window, paid, pause) {
     platform.write = platform.saveBlocked ? null : (state) => current.setData({ [SAVE_KEY]: state }, true)
   }
   async function store() {
-    if (platform.saveBlocked) return
+    if (platform.saveBlocked || !platform.authorized || !player || !platform.write) return
     const payments = await limit(sdk.getPayments({ signed: false }))
     await connectYandexStore(platform, payments, player, SAVE_KEY, limit, LEGACY_SAVE_KEY)
   }
@@ -160,6 +160,8 @@ export async function yandex(window, paid, pause) {
 
 export async function vk(bridge, query, pause) {
   const platform = basic()
+  const dedicatedOK = import.meta.env?.MODE === 'ok' || import.meta.env?.MODE === 'ok-paid'
+  const hosted = import.meta.env?.MODE === 'vk-paid' || dedicatedOK
   // Первая конфигурация может прийти до ответа на VKWebAppInit.
   bridge.subscribe(({ detail }) => {
     if (
@@ -173,15 +175,29 @@ export async function vk(bridge, query, pause) {
       }
   })
   await limit(bridge.send('VKWebAppInit'))
+  // Подпись относится ко всему снимку параметров. Если URL неполный,
+  // берём снимок Bridge целиком и не дополняем его полями из URL.
+  const signalsOK = (fields) =>
+    fields.get('vk_client') === 'ok' ||
+    fields.get('vk_platform')?.startsWith('ok') ||
+    fields.has('vk_ok_app_id') ||
+    fields.has('vk_ok_user_id')
+  const requiresOK = dedicatedOK || signalsOK(query)
+  const complete = (fields) =>
+    ['sign', 'vk_user_id', 'vk_app_id', 'vk_ts'].every((key) => fields.get(key)) &&
+    (!(requiresOK || signalsOK(fields)) ||
+      (fields.get('vk_client') === 'ok' && fields.get('vk_ok_app_id') && fields.get('vk_ok_user_id')))
   let launch = {}
-  if (!query.get('vk_user_id') || (!query.get('sign') && import.meta.env?.MODE === 'vk-paid')) {
+  if (hosted ? !complete(query) : !query.get('vk_user_id')) {
     try {
       launch = await limit(bridge.send('VKWebAppGetLaunchParams'), 1500)
     } catch {
       /* older clients */
     }
   }
-  if (launch.sign && !query.get('sign')) query = new URLSearchParams(launch)
+  if (hosted && !complete(query)) query = new URLSearchParams(launch || {})
+  else if (!hosted && launch?.sign && !query.get('sign')) query = new URLSearchParams(launch)
+  launch ??= {}
   const client = query.get('vk_client') || launch.vk_client || 'vk'
   const uid = String(query.get('vk_user_id') || launch.vk_user_id || '')
   const ok =
@@ -221,37 +237,59 @@ export async function vk(bridge, query, pause) {
     if (!(await limit(bridge.send('VKWebAppCheckNativeAds', args)))?.result) return
     platform.ad = async () => (await bridge.send('VKWebAppShowNativeAds', args))?.result === true
   }
-  await Promise.allSettled([cloud(), ads()])
-  if (import.meta.env?.MODE === 'vk-paid' && query.has('sign')) {
+  if (!hosted) await Promise.allSettled([cloud(), ads()])
+  else {
+    platform.authorized = false
+    platform.profile = null
+    platform.identity = (ok ? 'ok' : 'vk') + '_offline'
+    if (!complete(query) || (dedicatedOK && client !== 'ok')) {
+      platform.service += ' · вход не подтверждён'
+      return platform
+    }
     const { host } = await import('./host.js')
     // A failed signed session must not overwrite the platform or another environment.
     platform.write = null
     try {
       await host(platform, bridge, query, readSave)
+      await ads().catch(() => {})
     } catch {
-      platform.identity += '_offline'
       platform.remote = null
+      platform.service += ' · вход не подтверждён'
     }
   }
   return platform
 }
 
 export async function connect(pause) {
-  if (import.meta.env.MODE === 'site' && window.top === window.self) {
+  if (
+    import.meta.env.MODE === 'site' &&
+    window.top === window.self &&
+    ![...new URLSearchParams(location.search).keys()].some((key) => key === 'sign' || key.startsWith('vk_'))
+  ) {
     const p = basic()
     const { host } = await import('./host.js')
     try {
       await host(p, null, null, readSave)
     } catch {
+      p.web = false
       p.service = 'Сайт · нет связи'
     }
     return p
   }
   try {
-    if (import.meta.env.MODE === 'yandex' || import.meta.env.MODE === 'yandex-ads') {
-      return await yandex(window, import.meta.env.MODE === 'yandex', pause)
+    if (
+      import.meta.env.MODE === 'yandex' ||
+      import.meta.env.MODE === 'yandex-ads' ||
+      import.meta.env.MODE === 'yandex-restore'
+    ) {
+      return await yandex(window, import.meta.env.MODE !== 'yandex-ads', pause)
     }
-    if (import.meta.env.MODE === 'vk' || import.meta.env.MODE === 'vk-paid') {
+    if (
+      import.meta.env.MODE === 'vk' ||
+      import.meta.env.MODE === 'vk-paid' ||
+      import.meta.env.MODE === 'ok' ||
+      import.meta.env.MODE === 'ok-paid'
+    ) {
       const { default: bridge } = await import('@vkontakte/vk-bridge')
       return await vk(bridge, new URLSearchParams(location.search), pause)
     }
@@ -373,6 +411,19 @@ export function storage(platform) {
     if (immediate) flush()
     else schedule()
   }
+  if (platform.server)
+    platform.syncBeforeExit = async () => {
+      await inFlight.catch(() => {})
+      if (pending) await flush()
+      return (
+        !disposed &&
+        !pending &&
+        !writing &&
+        !platform.conflict &&
+        !platform.uncertain &&
+        !platform.saveBlocked
+      )
+    }
   if (platform.withdraw) {
     platform.transfer = async () => {
       await inFlight.catch(() => {})
