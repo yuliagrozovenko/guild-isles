@@ -9,7 +9,15 @@ const equal = (a, b) =>
   timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const error = (error_code, error_msg) => ({ error: { error_code, error_msg, critical: true } })
 
-export function createOrders({ appId, secret, price, path, mode = 'test', now = () => Date.now() }) {
+export function createOrders({
+  appId,
+  secret,
+  price,
+  path,
+  mode = 'test',
+  existingOnly = false,
+  now = () => Date.now(),
+}) {
   if (
     !digits(appId) ||
     !secret ||
@@ -30,6 +38,11 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     "SELECT 1 FROM orders WHERE app=? AND env=? AND receiver=? AND status='chargeable'"
   )
   const has = (uid) => !!owned.get(appId, mode, uid)
+
+  const pending = (uid) =>
+    !!db
+      .prepare("SELECT 1 FROM orders WHERE app=? AND env=? AND receiver=? AND status='new'")
+      .get(appId, mode, uid)
 
   function entitlement(data) {
     const { vk_user_id: uid, vk_app_id: app, vk_ts: ts, sign } = data
@@ -84,6 +97,7 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     const key = [appId, mode, order_id]
     if (notification_type === 'get_item' + suffix) {
       if (item !== product || has(user_id)) return error(20, 'Item unavailable')
+      if (existingOnly && !select.get(...key)) return error(20, 'Legacy sales disabled')
       db.prepare(
         "INSERT OR IGNORE INTO orders(app,env,external_id,receiver,price,status) VALUES(?,?,?,?,?,'new')"
       ).run(...key, user_id, price)
@@ -103,6 +117,7 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     const row = select.get(...key)
     if (
       !row ||
+      row.status === 'cancelled' ||
       row.receiver !== user_id ||
       item_id !== product ||
       !digits(item_price) ||
@@ -111,8 +126,11 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     )
       return error(100, 'Invalid order data')
     if (status === 'chargeable' && row.status === 'new' && has(user_id)) return error(20, 'Already purchased')
-    db.prepare("UPDATE orders SET status=? WHERE id=? AND status!='refunded'").run(status, row.id)
+    db.prepare("UPDATE orders SET status=? WHERE id=? AND status NOT IN ('refunded','cancelled')").run(
+      status,
+      row.id
+    )
     return { response: { order_id: Number(order_id), app_order_id: row.id } }
   }
-  return { callback, entitlement, has, close: () => db.close() }
+  return { callback, entitlement, has, pending, close: () => db.close() }
 }

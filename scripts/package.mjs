@@ -72,7 +72,6 @@ for (const path of [
   'server/orders.js',
   'src/campaign.js',
   'src/product.js',
-  '.env.orders.example',
   'docs/DEPLOY.md',
 ]) {
   backend[path] = await readFile(path)

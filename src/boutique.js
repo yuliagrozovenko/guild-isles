@@ -166,6 +166,14 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
       body += '</div>'
     }
   }
+  if (['vk-paid', 'ok', 'ok-paid'].includes(import.meta.env?.MODE)) {
+    for (const id of p.pendingItems || []) {
+      body +=
+        '<small role="status">«' +
+        catalog[id].name +
+        '»: ждём подтверждения площадки. Повторно платить не нужно. Нажмите «Восстановить покупки»; если статус не меняется, обратитесь в поддержку площадки.</small>'
+    }
+  }
   if (p.restore) {
     actions.restore = () =>
       run(async () =>

@@ -24,7 +24,8 @@ const config = {
   VK_PRICES_OK: prices(7),
   WEB_ENABLE: '1',
 }
-const service = createService(config, { web: site(config) })
+let clockShift = 0
+const service = createService(config, { web: site(config), clock: () => Date.now() + clockShift })
 function sign(p, secret = config.VK_SECRET) {
   const text = Object.keys(p)
     .sort()
@@ -240,6 +241,37 @@ try {
     if (!web) {
       await other.p.getByText('Выключить эффект', { exact: true }).waitFor()
       assert.equal(await other.p.locator('[data-act=transfer]').count(), 0)
+    }
+    if (!web) {
+      // Согласованная цена без подтверждения: другой сеанс видит статус только этой покупки.
+      const who = service.api('session', { launch: launch(net) })
+      const { item } = service.api('checkout', { sku: ids[0], price: who.state.prices[ids[0]] }, who.token)
+      const ok = net === 'ok',
+        uid = ok ? '91' : '42'
+      service.vkCallback(
+        sign({
+          item,
+          app_id: ok ? '234' : '123',
+          site: net,
+          user_id: uid,
+          receiver_id: uid,
+          notification_type: 'get_item_test',
+          order_id: String(++counter),
+        })
+      )
+      clockShift = 16 * 60 * 1000
+      await other.click('restore')
+      await other.p.getByRole('status').filter({ hasText: 'Флаг адмирала' }).waitFor()
+      assert.equal(await other.p.locator('[data-cost="' + ids[2] + '"]').isEnabled(), true)
+      assert.equal(
+        await other.p
+          .locator('[data-cost="' + ids[2] + '"]')
+          .locator('..')
+          .isEnabled(),
+        true
+      )
+      assert.equal(await other.p.locator('[data-cost="' + ids[0] + '"], #price').count(), 0)
+      clockShift = 0
     }
     await other.p.close()
     if (net === 'ok') {

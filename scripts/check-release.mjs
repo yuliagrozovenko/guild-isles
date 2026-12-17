@@ -30,7 +30,6 @@ for (const line of manifest.trim().split(/\r?\n/)) {
   const files = unzipSync(bytes)
   if (name === 'backend.zip') {
     assert.deepEqual(Object.keys(files).sort(), [
-      '.env.orders.example',
       'docs/DEPLOY.md',
       'package.json',
       'server/http.js',
@@ -77,7 +76,9 @@ for (const line of manifest.trim().split(/\r?\n/)) {
   checkPlatform(name, scripts, Buffer.from(files['licenses.txt']).toString('utf8'))
   for (const path of Object.keys(files)) {
     assert.ok(
-      !/(^|\/)(?:\.env[^/]*|\.git|server|node_modules)(?:\/|$)|\.(?:sqlite|db|map)(?:$|-)/i.test(path),
+      !/(^|\/)(?:\.env[^/]*|\.git|server|node_modules)(?:\/|$)|\.(?:p12|pfx|jks|keystore|dpapi|key|pem|sqlite|db|map)(?:$|-)/i.test(
+        path
+      ),
       'Unexpected file in ' + name + ': ' + path
     )
   }

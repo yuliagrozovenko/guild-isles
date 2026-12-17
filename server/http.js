@@ -13,6 +13,7 @@ export function application(env, options = {}) {
           price: Number(env.VK_PRICE),
           path: env.VK_DATABASE,
           mode: env.VK_MODE,
+          existingOnly: true,
         })
       : null
   const service = createService(env, { ...options, web: site(env), legacy })

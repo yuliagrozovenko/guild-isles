@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+from fnmatch import fnmatchcase
 import re
 import shutil
 import stat
@@ -33,6 +34,21 @@ EXCEPTIONS = {
 SELECTED = {'yandex/build/game.zip': 'yandex-ads.zip',
             'web/build/site.zip': 'site.zip', 'vk/build/vk.zip': 'vk.zip',
             'ok/build/ok.zip': 'ok.zip', 'web/offline/GuildIsles.html': 'GuildIsles.html'}
+
+
+PRIVATE_NAME = re.compile(r'(?:^|/)(?:\.env(?:\.[^/]*)?|[^/]+\.(?:p12|pfx|jks|keystore|dpapi|key|pem))$', re.I)
+EXPORT_FIELDS = ['slot', 'language', 'device', 'file', 'width', 'height', 'duration_s', 'audio',
+                 'sha256', 'panel_upload', 'panel_reopened', 'owner']
+MEDIA_EXT = {'.png', '.jpg', '.jpeg', '.mp4', '.webp'}
+
+
+class PrivateFile(ValueError):
+    """Блокируем комплект, не раскрывая путь и не перезаписывая старые отчёты."""
+
+
+def reject_private(name):
+    if PRIVATE_NAME.search(name):
+        raise PrivateFile('В комплекте найден закрытый файл. Удалите его до повторной проверки.')
 
 
 def require(condition, reason):
@@ -101,6 +117,7 @@ def validate_zip(path, yandex):
         total = 0
         for member in z.infolist():
             name = member.filename
+            reject_private(name)
             parts = name.rstrip('/').split('/')
             require(all(re.fullmatch('[A-Za-z0-9_][A-Za-z0-9._-]*', p) for p in parts)
                     and not stat.S_ISLNK(member.external_attr >> 16),
@@ -132,7 +149,7 @@ def check_android(path):
             'Чужой пакет, версия или разрешения')
     proof = subprocess.check_output(['apksigner', 'verify', '--print-certs', path], text=True)
     require(re.findall(r'certificate SHA-256 digest: ([a-f0-9]+)', proof) == [cert]
-            and 'GuildIslesLocalQA' not in proof, 'Не совпадает сертификат')
+            and not re.search(r'GuildIslesLocalQA|CN\s*=\s*Android Debug(?:,|$)', proof, re.I | re.M), 'Не совпадает сертификат')
     subprocess.run(['zipalign', '-c', '-P', '16', '4', path], check=True)
     with zipfile.ZipFile(path) as apk:
         require(apk.testzip() is None and apk.read('assets/index.html') ==
@@ -146,7 +163,7 @@ def media(file, rel):
     require(v, 'Нет изображения: ' + rel)
     w, h = v['width'], v['height']
     size = file.stat().st_size
-    if file.suffix == '.mp4':
+    if file.suffix.lower() == '.mp4':
         horizontal = '9x16' not in rel and file.name != 'portrait.mp4'
         width, height = (w, h) if horizontal else (h, w)
         audio = [s['codec_name'] for s in data['streams'] if s['codec_type'] == 'audio']
@@ -155,7 +172,7 @@ def media(file, rel):
                 and 0 < float(data['format']['duration']) <= 28 and size <= 100_000_000
                 and audio == ([] if rel == 'vk/video/highlight.mp4' else ['aac']), rel)
         return
-    require(v['codec_name'] == ('png' if file.suffix == '.png' else 'mjpeg'), rel)
+    require(v['codec_name'] == ('png' if file.suffix.lower() == '.png' else 'mjpeg'), rel)
     known = {'icon.png': (512, 512), 'cover.png': (800, 470),
              'developer.png': (512, 512), 'maskable.png': (512, 512),
              'hero-mobile.png': (1400, 1400), 'hero-desktop.jpg': (1560, 520),
@@ -187,6 +204,7 @@ def paths(folder):
         if not file.is_dir():
             require(file.is_file(), f'Необычный тип файла: {file}')
             rel = file.relative_to(folder).as_posix()
+            reject_private(rel)
             require(all(re.fullmatch('[A-Za-z0-9_][A-Za-z0-9._-]*', p) for p in rel.split('/'))
                     and file.suffix.lower() not in ('.p12', '.jks', '.key', '.pem', '.db', '.sqlite'),
                     'Недопустимый путь: ' + rel)
@@ -201,11 +219,31 @@ def matches(path, item):
     suffix = re.search(r'\.\{([a-z0-9,]+)\}$', rule)
     choices = ([rule[:suffix.start()] + '.' + ext for ext in suffix[1].split(',')]
                if suffix else [rule])
-    return any(Path(path).match(pattern) for pattern in choices)
+    name = path.rpartition('/')[2]
+    for pattern in choices:
+        mask = pattern.rpartition('/')[2]
+        if mask == '*':
+            return bool(name) and not name.startswith('.')
+        if mask.startswith('*.') and fnmatchcase(name.lower(), mask.lower()):
+            return True
+        if mask.endswith('.*') and name.startswith(mask[:-1]) and len(name) > len(mask) - 1:
+            return True
+        if mask.lower().endswith(('.jpg', '.jpeg', '.png')) and '{' in rule:
+            if name.rpartition('.')[0] == mask.rpartition('.')[0] and name.lower().endswith('.' + mask.rpartition('.')[2]):
+                return True
+        if name == mask:
+            return True
+    return False
 
 
 def audit(folder, draft=False, fill=False):
     found = paths(folder)
+    # Отдельный проход ДО генерации отчёта, в том числе по архивам вне выбранных слотов.
+    for rel, file in found.items():
+        if file.suffix.lower() == '.zip':
+            with zipfile.ZipFile(file) as archive:
+                for entry in archive.infolist():
+                    reject_private(entry.filename.replace(chr(92), '/'))
     for required in ('channels.json','checklist.tsv','release.md'):
         require(required in found and found[required].stat().st_size, 'Не хватает: ' + required)
     settings = config(**json.loads(read(folder / 'channels.json')))
@@ -240,9 +278,9 @@ def audit(folder, draft=False, fill=False):
                             'Дополнительные файлы или ZIP в yandex/build')
                 for rel in group:
                     file = found[rel]
-                    if file.suffix == '.zip':
+                    if file.suffix.lower() == '.zip':
                         validate_zip(file, rel.startswith('yandex/'))
-                    if file.suffix in ('.jpg', '.jpeg', '.png', '.mp4'):
+                    if file.suffix.lower() in ('.jpg', '.jpeg', '.png', '.mp4'):
                         media(file, rel)
                     if rel == 'vk/launch/animated.json':
                         lottie = json.loads(read(file))
@@ -279,6 +317,14 @@ def audit(folder, draft=False, fill=False):
                 any(p['icon'] != 'commerce/icons/' + p['sku'] + '.png' or p['icon'] not in found
                     or p['activation'] != 'выключено' for p in products)):
             errors.append('Несоответствие товарной матрицы')
+    receipt = 'qa/evidence/exports.tsv'
+    if receipt in found:
+        with found[receipt].open(encoding='utf-8', newline='') as stream:
+            actual_rows = list(csv.reader(stream, delimiter='\t'))
+        if actual_rows != export_rows(folder):
+            errors.append('Реестр медиа не соответствует реальным файлам')
+    elif any(Path(rel).suffix.lower() in MEDIA_EXT for rel in seen):
+        errors.append('Нет реестра экспорта медиа')
     if fill:
         table(folder / 'checklist.tsv', checks)
     table(folder / 'report.tsv', checks)
@@ -296,6 +342,8 @@ def cards(folder):
     c = json.loads(read(ROOT / 'promo/ru.json'))
     android = json.loads(read(ROOT / 'promo/rustore/listing.ru.json'))
     slogan = 'Зажгите оба маяка!'
+    normalized = ', '.join(word.strip().lower() for word in c['keywords'].split(','))
+    require(c['keywords'] == normalized and len(normalized) <= 100, 'Ключевые слова после сохранения')
     require(len(slogan) <= 32 and len(c['short']) <= 70 and len(c['about']) <= 1000, 'Лимиты карточки')
     header = (f"# {c['name']}\n\nИгра · {c['genre']} · один игрок · русский язык. "
               "Аудитория: любители коротких тактических партий. Возраст, маркировка и канал "
@@ -364,6 +412,64 @@ def commerce(folder):
           'Получить действующий шаблон в разделе инапов после допуска. В game.zip продаж нет.\n')
 
 
+def export_rows(folder):
+    """Метаданные фактических экспортов, а не утверждение о загрузке в кабинет."""
+    rows = [EXPORT_FIELDS]
+    for rel, file in paths(folder).items():
+        if rel == 'vk/launch/animated.json':
+            clip = json.loads(read(file))
+            duration = (clip['op'] - clip['ip']) / clip['fr']
+            require(duration > 0 and clip['w'] == clip['h'] == 96 and not clip.get('assets'),
+                    'Неверная стартовая анимация')
+            rows.append(['vk/launch', 'neutral', 'all', rel, str(clip['w']), str(clip['h']),
+                         format(duration, '.6g'), 'нет', digest(file), 'не загружено', 'не проверено', 'издатель'])
+            continue
+        if file.suffix.lower() not in MEDIA_EXT:
+            continue
+        data = json.loads(subprocess.check_output(
+            ['ffprobe', '-v', 'error', '-of', 'json', '-show_streams', '-show_format', file]))
+        v = next(s for s in data['streams'] if s['codec_type'] == 'video')
+        codecs = ','.join(s['codec_name'] for s in data['streams'] if s['codec_type'] == 'audio')
+        language = 'ru' if '/ru/' in rel or rel.startswith(('vk/', 'ok/', 'rustore/')) else 'neutral'
+        device = next((d for d in ('phone','tablet','desktop','mobile') if '/' + d + '/' in rel), None)
+        if device is None and rel.startswith('yandex/ru/'):
+            device = 'mobile' if '9x16' in rel else 'desktop'
+        rows.append([rel.rpartition('/')[0], language, device or 'all', rel, str(v['width']), str(v['height']),
+                     data['format'].get('duration', '') if file.suffix.lower() == '.mp4' else '',
+                     codecs or 'нет', digest(file), 'не загружено', 'не проверено', 'издатель'])
+    return rows
+
+
+def transfer(folder):
+    """Отдельная выдача только фактических материалов. Ни досье, ни публикация."""
+    files = paths(folder)
+    selected = {}
+    for rel, file in files.items():
+        channel = rel.split('/')[0]
+        if channel not in PLATFORMS:
+            continue
+        slot = rel.partition('/')[2]
+        if (file.suffix.lower() in MEDIA_EXT or (channel == 'vk' and slot == 'launch/animated.json')
+                or slot.endswith('card.md') or slot.startswith(('legal/', 'build/'))
+                or (channel == 'rustore' and slot == 'faq.md')):
+            selected[rel] = file
+    require(all(any(rel.startswith(channel + '/') for rel in selected) for channel in PLATFORMS),
+            'Нет передачи для одного из пяти маршрутов')
+    require([rel for rel in selected if rel.startswith('yandex/build/')] == ['yandex/build/game.zip'],
+            'Передаётся только один ZIP Яндекса')
+    target = folder.with_name(folder.name + '-transfer.zip')
+    with zipfile.ZipFile(target, 'x', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        for rel, file in sorted(selected.items()):
+            # Метаданные архива воспроизводимы; даты статуса остаются в рабочем досье.
+            info = zipfile.ZipInfo(rel, date_time=(2026,1,1,0,0,0))
+            archive.writestr(info, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)
+    with zipfile.ZipFile(target) as archive:
+        require(archive.testzip() is None and set(archive.namelist()) == set(selected), 'CRC передачи')
+        for rel, file in selected.items():
+            require(hashlib.sha256(archive.read(rel)).hexdigest() == digest(file), 'SHA передачи: ' + rel)
+    return target
+
+
 def pack(folder):
     init(folder, config(list(PLATFORMS), ['ru'], list(DEVICES)))
     cards(folder)
@@ -411,6 +517,7 @@ def pack(folder):
     write(folder / 'qa/results.md', read(folder / 'qa/results.md') + '\n\nСборка досье: ' + build + '\n')
     write(folder / 'qa/evidence/clients.sha256', ''.join(
         digest(folder / rel) + '  ' + rel + '\n' for rel in SELECTED))
+    table(folder / 'qa/evidence/exports.tsv', export_rows(folder))
     require(audit(folder, draft=True, fill=True), 'Проверка досье не прошла')
     archive = folder.with_name(folder.name + '.zip')
     entries = paths(folder)
@@ -424,6 +531,8 @@ def pack(folder):
     checksum = digest(archive) + '  ' + archive.name
     require(not archive.with_suffix('.zip.sha256').exists() and not archive.with_suffix('.zip.sha256').is_symlink(), 'Файл SHA уже существует')
     write(archive.with_suffix('.zip.sha256'), checksum + '\n')
+    payload = transfer(folder)
+    print(digest(payload), payload.name, payload.stat().st_size, 'bytes')
     print(checksum, archive.stat().st_size, 'bytes')
 
 
@@ -456,12 +565,16 @@ def main():
             for ext in ('.zip', '.zip.sha256'):
                 src = stage.with_suffix(ext)
                 src.replace(target / src.name)
+            stage.with_name(stage.name + '-transfer.zip').replace(target / 'GuildIsles-transfer.zip')
     return 0
 
 
 if __name__ == '__main__':
     try:
         sys.exit(main())
+    except PrivateFile as err:
+        print(err, file=sys.stderr)
+        sys.exit(1)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as err:
         print(err, file=sys.stderr)
         sys.exit(2)

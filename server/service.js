@@ -140,6 +140,19 @@ export function createService(env, { clock = Date.now, legacy, web, transport } 
     const available = allowed && (network !== 'ok' || payer)
     return { network, scope, k, payer, uid, prices: available ? prices[network] || {} : {} }
   }
+  // Истечение окна запроса цены не доказывает отмену уже согласованной оплаты.
+  function awaiting(u, sku, except = '') {
+    if (u.network === 'web' || catalog[sku].amount) return false
+    return (
+      (u.network === 'vk' && sku === PRODUCT && legacy?.pending(u.uid)) ||
+      !!get(
+        "SELECT 1 FROM payments WHERE k=? AND sku=? AND status='new' AND quote IS NOT NULL AND item<>?",
+        u.k,
+        sku,
+        except
+      )
+    )
+  }
   function state(u, key) {
     const { k, network, scope, uid } = u
     const owned = db
@@ -153,8 +166,14 @@ export function createService(env, { clock = Date.now, legacy, web, transport } 
       k,
       clock() - 900000
     )
+    const offers = { ...u.prices }
+    const pendingItems = ids.filter((sku) => awaiting(u, sku))
+    for (const sku of pendingItems) delete offers[sku]
+    // Закрытые неоплаченные попытки остаются в БД для сверки, не в списке покупок.
     const history = db
-      .prepare('SELECT sku,price,status,created FROM payments WHERE k=? ORDER BY id DESC LIMIT 10')
+      .prepare(
+        "SELECT sku,price,status,created FROM payments WHERE k=? AND status!='cancelled' ORDER BY id DESC LIMIT 10"
+      )
       .all(k)
     const linked =
       network === 'web'
@@ -165,12 +184,13 @@ export function createService(env, { clock = Date.now, legacy, web, transport } 
         : []
     return {
       history,
+      pendingItems,
       linked,
       owned,
       network,
       test: scope === 'test',
       reserve: profile(k).reserve,
-      prices: env.STOP_NEW_SALES === '1' ? {} : u.prices,
+      prices: env.STOP_NEW_SALES === '1' ? {} : offers,
       paid: row?.k === k && row.status === 'paid',
       pending: !!pending,
     }
@@ -284,7 +304,20 @@ export function createService(env, { clock = Date.now, legacy, web, transport } 
       check(env.STOP_NEW_SALES !== '1', 409)
       check(ids.includes(sku) && Object.hasOwn(u.prices, sku) && u.prices[sku] === price, 409)
       const s = state(u)
-      check(!s.owned.includes(sku) && !s.pending && s.reserve >= 0, 409)
+      check(!s.owned.includes(sku) && !s.pending && s.reserve >= 0 && s.prices[sku] === price, 409)
+      if (u.network !== 'web' && !catalog[sku].amount) {
+        // До ответа с ценой не открываем второе окно. Запрос до смены цены утратил силу.
+        const existing = get(
+          "SELECT * FROM payments WHERE k=? AND sku=? AND status='new' AND created>=? ORDER BY id DESC LIMIT 1",
+          u.k,
+          sku,
+          clock() - 900000
+        )
+        if (existing) {
+          check(!existing.quote && existing.price !== price && existing.payer === (u.payer || null), 409)
+          run("UPDATE payments SET status='cancelled' WHERE item=? AND quote IS NULL", existing.item)
+        }
+      }
       check(get('SELECT count(*) n FROM payments WHERE k=? AND created>?', u.k, clock() - 60000).n < 12, 429)
       const key = 'g_' + randomBytes(16).toString('hex')
       const provider = [
@@ -356,8 +389,12 @@ export function createService(env, { clock = Date.now, legacy, web, transport } 
       check(!row.quote || row.quote === q)
       // Для цены действует короткое окно. Уже согласованное списание
       // завершаем по сохранённой сумме и заказу даже после остановки продаж.
-      if (quote) check(Object.hasOwn(u.prices, row.sku) && clock() - row.created <= 900000)
       if (quote) {
+        check(clock() - row.created <= 900000)
+        if (!row.quote) {
+          check(env.STOP_NEW_SALES !== '1' && u.prices[row.sku] === row.price, 409)
+          check(!awaiting(u, row.sku, row.item), 409)
+        }
         check(row.status === 'new' && !state(u).owned.includes(row.sku))
         check(
           !get('SELECT 1 FROM payments WHERE provider=? AND quote=? AND item!=?', row.provider, q, row.item)
@@ -517,5 +554,38 @@ export function createService(env, { clock = Date.now, legacy, web, transport } 
       return { status: 'refunded' }
     })
   }
-  return { api, vkCallback, okCallback, webResult, recordRefund, close: () => db.close() }
+  // Только для терминального отказа, сверенного оператором у провайдера.
+  // Не вызывается из HTTP, клиентского события отмены или таймера.
+  function recordCancellation({ network, scope, item: key, quote, price, sku, confirmed }) {
+    check(env.STOP_NEW_SALES === '1' && confirmed === 'unpaid-cancellation-verified')
+    if (network === 'vk-legacy') {
+      check(env.VK_LEGACY === '1' && app && mode === scope && mode !== 'off' && sku === PRODUCT)
+      check(id(key) && id(quote) && Number.isSafeInteger(price))
+      return transaction(() => {
+        const row = get(
+          'SELECT * FROM orders WHERE app=? AND env=? AND id=? AND external_id=?',
+          app,
+          mode,
+          key,
+          quote
+        )
+        check(row && row.price === price && ['new', 'cancelled'].includes(row.status))
+        run("UPDATE orders SET status='cancelled' WHERE id=?", row.id)
+        return { status: 'cancelled' }
+      })
+    }
+    check(['vk', 'ok'].includes(network) && ids.includes(sku) && !catalog[sku].amount)
+    check(typeof key === 'string' && typeof quote === 'string' && quote && Number.isSafeInteger(price))
+    return transaction(() => {
+      const row = item(key)
+      check(row && row.sku === sku && row.quote === quote && row.price === price && !row.tx)
+      const u = context(row.k, row.payer)
+      check(u.network === network && u.scope === scope)
+      check(row.provider === [GAME, network, scope, network === 'ok' ? okApp : app].join(':'))
+      check(['new', 'cancelled'].includes(row.status))
+      run("UPDATE payments SET status='cancelled' WHERE item=?", key)
+      return { status: 'cancelled' }
+    })
+  }
+  return { api, vkCallback, okCallback, webResult, recordRefund, recordCancellation, close: () => db.close() }
 }
