@@ -107,12 +107,46 @@ class Publication(unittest.TestCase):
             if item['channel'] == 'web':
                 self.assertIn(item['sku'], ('royal_flag', 'pearl_fleet'))
 
+    def test_exact_filename_rules(self):
+        for mask, good, bad in [
+            ('terms.*', 'terms.html', 'terms-old.html'), ('return.*', 'return.md', 'return.'),
+            ('privacy.*', 'privacy.html', 'privacy-old.md'), ('banner.*', 'banner.png', 'banner-old.png'),
+            ('*.{jpg,jpeg,png}', 'card.JPG', 'data.txt'), ('*.html', 'GuildIsles.HTML', 'file.zip'),
+            ('icon.{jpg,png}', 'icon.PNG', 'noticon.png'), ('*', 'offline.htm', '.hidden')]:
+            self.assertTrue(kit.matches('sample/' + good, {'path': 'sample/' + mask}), good)
+            self.assertFalse(kit.matches('sample/' + bad, {'path': 'sample/' + mask}), bad)
+
+    def test_private_before_reports(self):
+        folder = self.root / 'demo'
+        kit.init(folder, self.all)
+        kit.write(folder / 'report.tsv', 'previous')
+        for name in ['.env', '.env.test', 'test.PFX','test.P12','test.JKS','test.KeyStore',
+                     'test.DPAPI','test.Key','test.Pem']:
+            loose = folder / 'other' / name
+            kit.write(loose, 'fixture')
+            with self.assertRaises(kit.PrivateFile):
+                kit.audit(folder, draft=True)
+            loose.unlink()
+            packed = folder / 'other' / 'unused.zip'
+            with zipfile.ZipFile(packed, 'w') as archive:
+                archive.writestr('nested/' + name, 'fixture')
+            with self.assertRaises(kit.PrivateFile):
+                kit.audit(folder, draft=True)
+            packed.unlink()
+            self.assertEqual(kit.read(folder / 'report.tsv'), 'previous')
+            self.assertFalse((folder / 'files.sha256').exists())
+
     def test_animation(self):
         path = kit.DOC / 'materials/vk/launch/animated.json'
         self.assertLessEqual(path.stat().st_size, 24000)
         data = json.loads(kit.read(path))
         self.assertEqual((data['w'], data['h']), (96, 96))
         self.assertFalse(data['assets'])
+        copied = self.root / 'vk/launch/animated.json'
+        kit.write(copied, kit.read(path))
+        row, = kit.export_rows(self.root)[1:]
+        self.assertEqual(row[3:9], ['vk/launch/animated.json', '96', '96',
+            format((data['op'] - data['ip']) / data['fr'], '.6g'), 'нет', kit.digest(copied)])
         self.assertEqual(data['layers'][0]['ks']['r']['k'][-1]['s'], [360])
 
 

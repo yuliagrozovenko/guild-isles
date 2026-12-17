@@ -1,4 +1,4 @@
-import { BALANCE, PRODUCT, ids } from './product.js'
+import { BALANCE, PRODUCT, EFFECT, ids } from './product.js'
 import { applyStore, lockMarket } from './market.js'
 
 export async function request(route, data = {}, token) {
@@ -87,6 +87,7 @@ export async function host(p, bridge, params, readSave) {
   }
   function update(s) {
     p.history = s.history
+    p.pendingItems = ids.filter((id) => (id === PRODUCT || id === EFFECT) && s.pendingItems?.includes(id))
     p.linked = s.linked
     p.reserve = s.reserve
     p.test = s.test
@@ -106,7 +107,7 @@ export async function host(p, bridge, params, readSave) {
   update(state)
   p.restore = async () => {
     update(await api('state'))
-    return !p.pending
+    return !p.pending && !p.pendingItems.length
   }
   p.buy = async (id = PRODUCT, details = {}) => {
     const offer = p.offers[id]

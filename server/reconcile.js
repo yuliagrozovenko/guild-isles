@@ -2,7 +2,7 @@ import { statSync } from 'node:fs'
 import { createService } from './service.js'
 import { site } from './web.js'
 
-// Только учёт уже состоявшегося полного возврата. Не подключать к HTTP.
+// Только учёт уже состоявшегося полного возврата или подтверждённой отмены. Не подключать к HTTP.
 let service
 try {
   const env = process.env
@@ -15,7 +15,11 @@ try {
   }
   const record = JSON.parse(line)
   service = createService(env, { web: site(env) })
-  console.log(JSON.stringify(service.recordRefund(record)))
+  const result =
+    record.confirmed === 'unpaid-cancellation-verified'
+      ? service.recordCancellation(record)
+      : service.recordRefund(record)
+  console.log(JSON.stringify(result))
 } catch {
   console.error('Запись не подтверждена. Сверьте операцию, сумму, среду и режим остановки продаж.')
   process.exitCode = 1
