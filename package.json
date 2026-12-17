@@ -25,14 +25,17 @@
     "rustore:web": "node scripts/rustore-web.mjs",
     "rustore:apk": "npm run rustore:web && bash android/build.sh",
     "rustore:smoke": "node scripts/rustore-smoke.mjs",
-    "rustore:verify": "npm run verify && npm run rustore:apk && npm run rustore:smoke && node scripts/rustore-pack.mjs"
+    "rustore:verify": "npm run verify && npm run rustore:apk && npm run rustore:smoke && node scripts/rustore-pack.mjs",
+    "qa:charts": "node scripts/qa-chart-matrix.mjs",
+    "qa:music": "node scripts/qa-music.mjs",
+    "qa:docs": "node scripts/qa-docs.mjs"
   },
   "type": "module",
   "private": true,
   "dependencies": {
     "@fontsource/nunito": "^5.3.1",
-    "@vkontakte/vk-bridge": "^3.1.0",
-    "@fontsource/vollkorn": "^5.0.0"
+    "@fontsource/vollkorn": "^5.0.0",
+    "@vkontakte/vk-bridge": "^3.1.0"
   },
   "devDependencies": {
     "fflate": "^0.8.4",

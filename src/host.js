@@ -44,6 +44,7 @@ export async function host(p, bridge, params, readSave) {
   }
   const { token, state } = session
   let revision = session.revision
+  // Бесплатный клиент ОК использует подписанный профиль для прогресса, но не открывает форму заказа.
   const canOrder =
     web ||
     (import.meta.env?.MODE !== 'ok' &&

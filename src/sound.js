@@ -222,6 +222,7 @@ export function makeSoundscape(
   function hush() {
     for (const voice of voices) remove(voice)
   }
+  // Смещение храним в секундах звукового контекста: пауза вкладки не должна перематывать партию.
   function loop(on) {
     if (bed && !on) {
       bedOffset = (bedOffset + context.currentTime - bedStarted) % bedBuffer.duration

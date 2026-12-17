@@ -4,6 +4,7 @@ const ownership = ['Нейтральный порт', 'Ваш порт', 'Пор
 const sign = (number) => (number < 0 ? '−' + -number : '+' + number)
 const chooseFleet = (id, text, selected) =>
   `<button data-act="${id}" aria-pressed="${selected}">${text}</button>`
+// Карточка выводит уже рассчитанный прогноз. Здесь нельзя заново разыгрывать ответ соперника.
 export function routeCard(path, report, half, canSplit) {
   const heading = `<div class="route-card"><p class="route-path">${path}</p>`
   if (report.closed)

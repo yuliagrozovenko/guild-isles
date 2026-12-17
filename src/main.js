@@ -417,6 +417,7 @@ async function turn(a) {
     for (const o of [1, 2]) {
       const action = o === 1 ? a : choose(s)
       await cross(o, action)
+      // Пока шёл перелёт, могла начаться другая партия. Отложенный ход относится только к старой доске.
       if (current !== s) return
       const before = action && s.ports[action.to]?.owner
       if (!move(s, o, action)) break

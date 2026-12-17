@@ -58,6 +58,7 @@ export function application(env, options = {}) {
         check(bytes <= 65536, 413)
         raw += chunk.toString('latin1')
       }
+      // Пакет может закончиться в середине кириллического символа. Декодируем UTF-8 после сборки всех байтов.
       raw = Buffer.from(raw, 'latin1').toString('utf8')
       if (vk) return json(service.vkCallback(parseFields(raw)))
       if (rk) {

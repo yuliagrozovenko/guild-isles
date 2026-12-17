@@ -158,7 +158,8 @@ export async function artwork(browser, extras = false, channel = false) {
   await page.close()
 }
 
-if (pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+// Импорт из node -e или stdin не имеет пути запуска и не должен переснимать изображения.
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const browser = await launchBrowser()
   try {
     await mkdir('promo', { recursive: true })
