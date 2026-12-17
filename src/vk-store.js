@@ -1,4 +1,4 @@
-// Only bundled for a separately configured VK deployment on the API's origin.
+// Старый отдельный VK-клиент. Успех окна заказа сам по себе не даёт право: ниже перечитываем его с сервера.
 export async function connectOrders(platform, bridge, query, product) {
   if (!query.has('sign') || (query.has('vk_client') && query.get('vk_client') !== 'vk')) return
   const body = new URLSearchParams([...query].filter(([k]) => k === 'sign' || k.startsWith('vk_')))

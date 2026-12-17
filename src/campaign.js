@@ -3,6 +3,7 @@ export const LEGACY_LEVELS = 160
 export const EXPEDITION_SIZE = 20
 export const EXPEDITION_CHAPTERS = 17
 export const LEVELS = LEGACY_LEVELS + EXPEDITION_SIZE * EXPEDITION_CHAPTERS
+// Первые 160 уровней остаются в главах по 16: старые сохранения не должны перемещать игрока между главами.
 const legacyChapters = LEGACY_LEVELS / CHAPTER
 export const chapter = (level) =>
   level <= LEGACY_LEVELS
@@ -55,6 +56,7 @@ export function win(data, stars) {
   const id = data.level - 1
   const prev = data.stars[id] || 0
   data.stars[id] = Math.max(prev, stars)
+  // Улучшение результата даёт лишь разницу звёзд; бонус восьмого этапа выдаётся один раз.
   const award = 10 * (data.stars[id] - prev) + (!prev && data.level % 8 === 0 ? 40 : 0)
   data.credits += award
   return award

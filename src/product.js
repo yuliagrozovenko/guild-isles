@@ -3,6 +3,7 @@ export const PRODUCT = 'royal_flag'
 export const EFFECT = 'pearl_fleet'
 export const BALANCE = 'credits'
 export const UNIT = 'монет'
+// amount — количество расходуемых монет, а не цена: ноль означает постоянное оформление.
 export const catalog = Object.freeze({
   [PRODUCT]: { name: 'Флаг адмирала', description: 'Особое оформление', amount: 0 },
   [EFFECT]: {
