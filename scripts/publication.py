@@ -135,6 +135,22 @@ def validate_zip(path, yandex):
         require(('/sdk.js' in z.read('index.html').decode()) == yandex, 'Чужой SDK')
 
 
+def apk_payload(path, signed):
+    # v2/v3 находятся вне ZIP entries; из v1 исключаем только метаданные подписанта.
+    result = {}
+    seen = set()
+    with zipfile.ZipFile(path) as apk:
+        for entry in apk.infolist():
+            name = entry.filename
+            require(name not in seen, 'Повтор ZIP-записи Android: ' + name)
+            seen.add(name)
+            if signed and re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[A-Z0-9_-]+\.(?:SF|RSA|DSA|EC))', name, re.I):
+                continue
+            with apk.open(entry) as stream:
+                result[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return result
+
+
 def check_android(path):
     # Не доверять расширению или имени: проверяется действительная подпись APK.
     import os
@@ -151,6 +167,10 @@ def check_android(path):
     require(re.findall(r'certificate SHA-256 digest: ([a-f0-9]+)', proof) == [cert]
             and not re.search(r'GuildIslesLocalQA|CN\s*=\s*Android Debug(?:,|$)', proof, re.I | re.M), 'Не совпадает сертификат')
     subprocess.run(['zipalign', '-c', '-P', '16', '4', path], check=True)
+    unsigned = ROOT / 'dist/android/guild-isles-unsigned.apk'
+    require(unsigned.is_file(), 'Нужен проверенный неподписанный APK этой сборки')
+    require(apk_payload(path, True) == apk_payload(unsigned, False),
+            'Состав или содержимое APK отличается от проверенного кандидата')
     with zipfile.ZipFile(path) as apk:
         require(apk.testzip() is None and apk.read('assets/index.html') ==
                 (ROOT / 'dist/rustore/index.html').read_bytes(), 'Не совпадает клиент Android')
