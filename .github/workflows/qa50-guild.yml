@@ -1,0 +1,91 @@
+name: Guild Isles interface and publication QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.head_ref == 'dot/qa50-guild-isles' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      CHROMIUM: /usr/bin/google-chrome
+      RUSTORE_APPLICATION_ID: ru.yuliagrozovenko.guildisles
+      RUSTORE_VERSION_CODE: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Pinned source and SDK
+        run: |
+          set -eu
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?}}"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || { sudo apt-get -qq update; sudo apt-get -qq install --no-install-recommends ffmpeg; }
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          PATH="$JAVA_HOME/bin:$PATH" "$sdk" --sdk_root="$ANDROID_HOME" "platforms;android-36" "build-tools;36.0.0"
+          mkdir -p dist/qa50
+          git rev-parse HEAD 'HEAD^{tree}' > dist/qa50/source.txt
+      - name: Capture current game and refresh publication clips
+        run: |
+          set -eu
+          npm run package
+          node scripts/qa-cabin.mjs dist/qa50/capture
+          npm run promo:clips
+          ffmpeg -v error -xerror -i docs/media/guild-voyage.mp4 -f null -
+      - name: Run 50 sequential checks on the final documented candidate
+        run: |
+          set -euo pipefail
+          trap 'test ! -f "${log:-}" || tail -50 "$log"' ERR
+          for n in $(seq 1 50); do
+            log=$(printf 'dist/qa50/cycle-%02d.log' "$n")
+            start=$(date -u +%FT%TZ)
+            echo "::group::Cycle $n"
+            bash -euo pipefail <<RUN > "$log" 2>&1
+              npm ls --all
+              npm run qa:docs
+              npm run publication:verify
+              bash android/build.sh unsigned
+              npm run qa:music
+              npm run qa:charts -- "$((n - 1))"
+              node scripts/qa-cabin.mjs
+              (cd release && sha256sum -c SHA256SUMS.txt)
+              unzip -tq dist/GuildIsles-transfer.zip
+          RUN
+            tail -3 "$log"
+            echo "::endgroup::"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$start" "$(date -u +%FT%TZ)" "$(git rev-parse HEAD)" "$(sha256sum "$log" | cut -d' ' -f1)" >> dist/qa50/verified.tsv
+          done
+          test "$(wc -l < dist/qa50/verified.tsv)" = 50
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: GuildIsles-QA50-evidence
+          path: |
+            dist/qa50/source.txt
+            dist/qa50/verified.tsv
+            dist/qa50/cycle-*.log
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: GuildIsles-QA50-publication
+          path: |
+            dist/GuildIsles-transfer.zip
+            dist/GuildIsles-draft.zip
+            dist/GuildIsles-draft.zip.sha256
+            dist/android/guild-isles-unsigned.apk
+            dist/android/GuildIsles-RuStore-local.zip
+            dist/qa50/source.txt
+          retention-days: 14
+          if-no-files-found: error

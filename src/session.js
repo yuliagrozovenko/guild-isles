@@ -307,7 +307,7 @@ export async function session(options) {
     }
     const levels = Array.from({ length: count }, (_, i) => {
       const level = first + i
-      if (level > frontier) return `<button disabled>${level}</button>`
+      if (level > frontier) return `<button disabled aria-label="Этап ${level}, закрыт">${level}</button>`
       handlers[level] = () => {
         if (level === api.data.level && !finished) {
           resume()
@@ -344,6 +344,15 @@ export async function session(options) {
       handlers,
       back
     )
+    for (const el of modal.querySelectorAll('.levels [data-act]')) {
+      const n = Number(el.dataset.act)
+      const stars = api.data.stars[n - 1] || 0
+      el.setAttribute(
+        'aria-label',
+        `Этап ${n}, звёзд: ${stars} из 3${api.data.medals?.includes(n) ? ', печать гильдии' : ''}`
+      )
+      if (n === api.data.level) el.setAttribute('aria-current', 'step')
+    }
     modal.querySelector('[data-act=prev]').setAttribute('aria-label', 'Предыдущая глава')
     modal.querySelector('[data-act=next]').setAttribute('aria-label', 'Следующая глава')
   }
@@ -454,22 +463,40 @@ export async function session(options) {
         'primary'
       ) +
         (lobby ? '<p>Выберите свой порт и нажмите на соседний по пунктиру, чтобы отправить флот.</p>' : '') +
+        '<nav class="voyage-menu" aria-label="Экспедиция">' +
         button('map', options.map) +
         (game.moving
           ? '<button disabled>Испытание доступно после хода</button>'
           : button('trial', 'Испытание · Два маяка', 'trial-link')) +
-        button('restart', 'Начать заново') +
         logButton() +
         button('shop', sdk.web ? 'Профиль и магазин' : options.shop) +
+        '</nav><div class="ship-tools">' +
         button('help', 'Как играть') +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
         button('audio', 'Музыка и эффекты') +
+        button('restart', 'Начать заново') +
+        '</div>' +
         `<p id="who"></p>${auth}<p role="status">${message}</p>`,
       {
         play: resume,
         map: () => stages(),
         trial: trialBrief,
-        restart: () => load(),
+        restart: () => {
+          // Отмена возвращает в то же меню; до подтверждения не трогаем партию и сохранение.
+          const stay = () => {
+            menu('', lobby)
+            modal.querySelector('[data-act=restart]').focus()
+          }
+          show(
+            'Начать бухту заново?',
+            '<p>Текущий ход и положение флота будут сброшены. Открытые этапы и награды сохранятся.</p>' +
+              button('keep', 'Оставить партию', 'primary') +
+              button('reset', 'Начать заново'),
+            { keep: stay, reset: () => load() },
+            stay
+          )
+          modal.querySelector('[data-act=keep]').focus()
+        },
         log: () => journal(menu),
         shop: () => shop(),
         sound: () => {

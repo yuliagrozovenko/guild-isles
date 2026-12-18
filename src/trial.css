@@ -16,19 +16,10 @@ dialog:has(.watch-order) p {
     top: clamp(4px, 100% - 45px, 10px);
   }
 }
-dialog .trial-link,
 .watch-order {
   color: #fff7db;
-  background: linear-gradient(115deg, #113e59, #196279);
-  border: 2px solid #d5a252;
-  box-shadow: inset 0 0 0 2px #113e59;
-}
-dialog .trial-link::before,
-dialog .trial-link::after {
-  content: '◆';
-  margin-inline: 6px;
-  font-size: 0.75em;
-  color: #ffe091;
+  background: #174e65;
+  border: 1px solid #d5a252;
 }
 .watch-order {
   border-radius: 12px;
