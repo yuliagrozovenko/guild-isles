@@ -116,6 +116,7 @@ def validate_zip(path, yandex):
         names = set()
         total = 0
         for member in z.infolist():
+            require(member.orig_filename == member.filename, 'В ZIP найдено непереносимое имя файла')
             name = member.filename
             reject_private(name)
             parts = name.rstrip('/').split('/')

@@ -101,7 +101,10 @@ class Publication(unittest.TestCase):
         for extra in ('index.HTML', '../hidden', '.env', 'a//b', 'server/api.js', 'a\\b', 'root/x.map'):
             with zipfile.ZipFile(path, 'w') as archive:
                 archive.writestr('index.html', '<script src="/sdk.js"></script>')
-                archive.writestr(extra, 'bad')
+                # Preserve the raw ZIP name on Windows and Linux alike.
+                entry = zipfile.ZipInfo('test')
+                entry.filename = extra
+                archive.writestr(entry, 'bad')
             with self.assertRaises(ValueError):
                 kit.validate_zip(path, True)
         with zipfile.ZipFile(path, 'w') as archive:

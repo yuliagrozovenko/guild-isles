@@ -759,19 +759,26 @@ test('ВК после смены цены: новая котировка тре�
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
   const dir = mkdtempSync(join(tmpdir(), 'guild-catalog-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  // Windows keeps the SQLite file locked until the connection closes.
+  let db
+  t.after(() => {
+    db?.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
   const local = { ...env, VK_DATABASE: join(dir, 'catalog.sqlite') }
   const original = createService(local, { clock: () => now })
+  db = original
   const { token } = original.api('session', { launch: launch() })
   const first = original.api('checkout', { sku: PRODUCT, price: 1 }, token).item
   const second = original.api('checkout', { sku: EFFECT, price: 2 }, token).item
   original.vkCallback(vkNotice(first))
   original.close()
+  db = null
   const changed = createService(
     { ...local, VK_PRICES_VK: JSON.stringify({ [PRODUCT]: 17, [EFFECT]: 18 }) },
     { clock: () => now }
   )
-  t.after(() => changed.close())
+  db = changed
   assert.throws(() => changed.vkCallback(vkNotice(second, { order_id: '102' })), { status: 409 })
   const notify = vkNotice(first, {
     notification_type: 'order_status_change_test',
