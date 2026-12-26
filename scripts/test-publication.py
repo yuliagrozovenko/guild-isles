@@ -75,12 +75,36 @@ class Publication(unittest.TestCase):
             kit.write(folder / 'rustore/build' / 'renamed.apk', 'not a release')
             self.assertFalse(kit.audit(folder, draft=True))
 
+    def test_android_payload_identity(self):
+        def sample(filename, dex, extras):
+            path = self.root / filename
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr('AndroidManifest.xml', b'manifest')
+                archive.writestr('classes.dex', dex)
+                archive.writestr('assets/index.html', b'client')
+                for k, v in extras:
+                    archive.writestr(k, v)
+            return path
+        original = kit.apk_payload(sample('candidate.apk', b'classes', []), False)
+        metadata = [('META-INF/OWNER.RSA', b'fixture'), ('META-INF/OWNER.SF', b'fixture')]
+        self.assertEqual(original, kit.apk_payload(sample('signed.apk', b'classes', metadata), True))
+        self.assertNotEqual(original, kit.apk_payload(sample('different.apk', b'other', metadata), True))
+        self.assertNotEqual(original, kit.apk_payload(sample('extra.apk', b'classes', [('META-INF/x.txt', b'x')]), True))
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)
+            with self.assertRaises(ValueError):
+                kit.apk_payload(sample('twice.apk', b'classes', [('classes.dex', b'new')]), True)
+
     def test_zip_content_and_crc(self):
         path = self.root / 'candidate.zip'
         for extra in ('index.HTML', '../hidden', '.env', 'a//b', 'server/api.js', 'a\\b', 'root/x.map'):
             with zipfile.ZipFile(path, 'w') as archive:
                 archive.writestr('index.html', '<script src="/sdk.js"></script>')
-                archive.writestr(extra, 'bad')
+                # Preserve the raw ZIP name on Windows and Linux alike.
+                entry = zipfile.ZipInfo('test')
+                entry.filename = extra
+                archive.writestr(entry, 'bad')
             with self.assertRaises(ValueError):
                 kit.validate_zip(path, True)
         with zipfile.ZipFile(path, 'w') as archive:

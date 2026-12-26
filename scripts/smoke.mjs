@@ -359,6 +359,12 @@ async function checkMapScores() {
 
     await pick('#menu')
     await pick(act('restart'))
+    assert.equal(await page.locator('#modal-title').textContent(), 'Начать бухту заново?')
+    assert.equal(await page.locator('[data-act=keep]').evaluate((b) => b === document.activeElement), true)
+    await page.keyboard.press('Escape')
+    assert.equal(await page.locator('[data-act=restart]').evaluate((b) => b === document.activeElement), true)
+    await pick(act('restart'))
+    await pick(act('reset'))
     const restarted = await verify(level)
     assert.equal(restarted.id, first.id)
     assert.equal(restarted.offset, 0)

@@ -183,3 +183,59 @@ dialog button {
     transition: none !important;
   }
 }
+
+/* Компасом служит карта, не рамки: две группы отделены только тонкой чертой. */
+.voyage-menu,
+.ship-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+  align-items: stretch;
+}
+.voyage-menu button,
+.ship-tools button {
+  margin: 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.ship-tools {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.ship-tools button {
+  background: transparent;
+  padding: 6px 8px;
+}
+.sailing-guide {
+  text-align: left;
+}
+.sailing-guide details {
+  border-top: 1px solid var(--line);
+}
+.sailing-guide summary {
+  padding: 12px 4px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--headline);
+}
+.sailing-guide summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.sailing-guide p {
+  margin: 0 4px 16px;
+}
+@media (max-width: 355px) {
+  dialog:has(.voyage-menu) {
+    padding: 16px;
+  }
+  .voyage-menu button {
+    padding: 6px;
+  }
+}
+
+.voyage-menu button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}

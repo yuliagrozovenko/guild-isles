@@ -77,7 +77,13 @@ test('Старый маршрут ВК после миграции: без но�
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
   const dir = mkdtempSync(join(tmpdir(), 'guild-order-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  // Windows keeps the SQLite file locked until the connection closes.
+  let db, service
+  t.after(() => {
+    service?.close()
+    db?.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
   const config = { appId: '12345', secret: 'fixture-vk', price: 15, path: join(dir, 'order.db') }
   const call = (server, order_id, payload = {}) => {
     const args = {
@@ -99,11 +105,13 @@ test('Старый маршрут ВК после миграции: без но�
     return server.callback(args)
   }
   const old = createOrders(config)
+  db = old
   assert.equal(call(old, '1').response.price, 15)
   assert.equal(call(old, '3', { user_id: '57', receiver_id: '57' }).response.price, 15)
   old.close()
+  db = null
   const current = createOrders({ ...config, existingOnly: true })
-  t.after(() => current.close())
+  db = current
   assert.equal(current.pending('56'), true)
   assert.ok(call(current, '2').error)
   assert.equal(call(current, '1').response.price, 15)
@@ -127,7 +135,7 @@ test('Старый маршрут ВК после миграции: без но�
     VK_PRICES_VK: '{"royal_flag":15}',
     STOP_NEW_SALES: '1',
   })
-  t.after(() => s.close())
+  service = s
   assert.equal(current.pending('57'), true)
   const record = {
     network: 'vk-legacy',
