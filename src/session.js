@@ -560,6 +560,12 @@ export async function session(options) {
     )
     modal.querySelector('[data-act="' + focus + '"]')?.focus()
   }
+  // Не снимаем паузу SDK, меню или рекламы при возврате из истории.
+  window.addEventListener('pagehide', () => hold('page', true))
+  window.addEventListener('pageshow', () => {
+    hold('visibility', document.hidden)
+    hold('page', false)
+  })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && active && !options.immediate) menu()
     hold('visibility', document.hidden)
