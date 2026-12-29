@@ -162,8 +162,14 @@ export async function vk(bridge, query, pause) {
   const platform = basic()
   const dedicatedOK = import.meta.env?.MODE === 'ok' || import.meta.env?.MODE === 'ok-paid'
   const hosted = import.meta.env?.MODE === 'vk-paid' || dedicatedOK
-  // Первая конфигурация может прийти до ответа на VKWebAppInit.
-  bridge.subscribe(({ detail }) => {
+  // Скрытие и границы могут прийти до ответа на Init.
+  let hidden = false
+  function onEvent({ detail }) {
+    if (!detail) return
+    if (detail.type === 'VKWebAppViewHide' || detail.type === 'VKWebAppViewRestore') {
+      hidden = detail.type === 'VKWebAppViewHide'
+      pause('sdk', hidden)
+    }
     if (
       (detail.type === 'VKWebAppUpdateConfig' || detail.type === 'VKWebAppUpdateInsets') &&
       detail.data?.insets
@@ -173,8 +179,15 @@ export async function vk(bridge, query, pause) {
         if (Number.isFinite(n) && n >= 0 && n <= 160)
           document.documentElement.style.setProperty('--inset-' + k, n + 'px')
       }
-  })
-  await limit(bridge.send('VKWebAppInit'))
+  }
+  bridge.subscribe(onEvent)
+  try {
+    await limit(bridge.send('VKWebAppInit'))
+  } catch (error) {
+    bridge.unsubscribe?.(onEvent)
+    if (hidden) pause('sdk', false)
+    throw error
+  }
   // Подпись относится ко всему снимку параметров. Если URL неполный,
   // берём снимок Bridge целиком и не дополняем его полями из URL.
   const signalsOK = (fields) =>
@@ -214,10 +227,6 @@ export async function vk(bridge, query, pause) {
     platform.authorized = true
     return true
   }
-  bridge.subscribe(({ detail }) => {
-    if (detail.type === 'VKWebAppViewHide') pause('sdk', true)
-    if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
-  })
   async function cloud() {
     const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [SAVE_KEY, LEGACY_SAVE_KEY] }))
     const read = (key) => keys.find((k) => k.key === key)?.value
