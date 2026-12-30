@@ -6,6 +6,8 @@
 
 В `index.html` метатег `application-name` задаёт название «Острова гильдий» для браузера.
 
+В сборках web и site метатег `format-detection` отключает автоматическое распознавание телефонных номеров в Safari, чтобы числа на карте и в итогах боя оставались обычным текстом.
+
 [Играть на XsenPlay](https://isles.xsenplay.ru/) · [Проверка кандидата 1.3.0](docs/XsenPlay.md) · [Меню телефона](docs/media/menu-phone.jpg) · [Запись боя](docs/media/guild-voyage.mp4)
 
 [Досье пяти площадок · 64 позиции](docs/publishing/README.md). Для нового клона после установки зависимостей: `npm run package`, `npm run promo:clips`, `npm run publication:verify`. Последняя команда повторяет основные проверки с пересборкой. Внутренний архив `dist/GuildIsles-draft.zip` не загружают в магазин целиком. Подпись издателя RuStore и проверки в кабинетах остаются обязательными.
