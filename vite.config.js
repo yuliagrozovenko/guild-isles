@@ -8,6 +8,15 @@ export default defineConfig(({ mode }) => ({
     {
       name: 'yandex-sdk',
       transformIndexHtml(html) {
+        if (mode === 'production') {
+          const preview = `
+    <meta property="og:title" content="Острова гильдий" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:description" content="Выберите первую цель для флота. Проложите курс между рифами и зажгите маяки раньше соперника." />
+    <meta name="description" content="Выберите первую цель для флота. Проложите курс между рифами и зажгите маяки раньше соперника." />`
+          html = html.replace('</head>', preview + '\n  </head>')
+        }
         return html
           .replace('<!-- platform -->', mode.startsWith('yandex') ? '<script src="/sdk.js"></script>' : '')
           .replace(
